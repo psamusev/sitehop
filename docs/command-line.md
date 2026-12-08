@@ -1,0 +1,26 @@
+# Command-line tools
+
+The app's executable doubles as a command-line tool for scripting, testing and diagnosing tunnels.
+
+Run from the project directory. They share the window's code and data, and wait for each other and for the window through the tunnel locks:
+
+```sh
+exe='bin/SiteHop.app/Contents/MacOS/SiteHop'
+"$exe" --list-profiles                     # profiles with port and domain count; * marks the window's profile
+printf '%s\n' video.example example.com | "$exe" --set-domains 'Name'   # empty input turns the profile off
+"$exe" --print-profiles-pac                # the PAC the browser gets, for all profiles
+"$exe" --convert-profile ~/Downloads/vpn.zip [profile-in-zip]   # print the converted config, write nothing
+"$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines
+"$exe" --print-runtime-config [name] [address]   # the config Gluetun will read, for the chosen or given server
+"$exe" --servers [name]                    # server list: * in use, [x] ticked, last result
+"$exe" --test-servers [name]               # test every server with the profile's domains, tick those that pass
+"$exe" --tick-servers 'Name' 1.2.3.4 ...   # tick exactly these servers
+"$exe" --check-backend [name]              # start the profile's tunnel and wait until it is healthy
+"$exe" --check-domains [name]              # the profile's domains through its tunnel and directly
+"$exe" --exit [name]                       # the running tunnel's exit address and place
+"$exe" --stop-backend [name]
+"$exe" --print-pac < domains               # the PAC for one list on port 8888
+"$exe" --serve-test-pac                    # serve the profiles' PAC without a browser and print its URL; stop with Ctrl+C
+```
+
+Without a name, a command uses the profile selected in the window; a name that isn't an imported profile is reported. `--check-domains` exits with status 1 if any domain fails through the tunnel.

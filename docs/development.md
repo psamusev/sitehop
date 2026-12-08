@@ -1,0 +1,104 @@
+# Development
+
+Building, testing and debugging SiteHop. The [README](../README.md#contributing) has the short version.
+
+## Tools
+
+Everything in [Requirements](requirements.md), plus:
+
+| Tool | Why | Install | Check |
+| --- | --- | --- | --- |
+| Xcode Command Line Tools with Swift 5.7 or later | `swiftc` compiles the app; `codesign` signs it. The full Xcode app also works but isn't needed | `xcode-select --install` | `swiftc --version` |
+| Node.js 24 or later | Runs the end-to-end tests with its built-in test runner; nothing to install with npm. Not needed to build | [nodejs.org](https://nodejs.org/) or `brew install node` | `node --version` |
+| [VS Code](https://code.visualstudio.com/) with the Swift and LLDB DAP extensions (optional) | Editing with completion, the build, test and run tasks, and debugging. `Package.swift` needs Swift 5.9 or later | [code.visualstudio.com](https://code.visualstudio.com/) | `code --version` |
+
+There is no Xcode project or third-party dependency: the app is a set of Swift files built with Apple's frameworks into one module. `Package.swift` exists only so editors can index the sources. Tested with Swift 6.4 and Node.js 24.
+
+## Run from source
+
+Build the app and open your build; quit any SiteHop that is already running first:
+
+```sh
+./build.sh
+open bin/SiteHop.app
+```
+
+Using the app is the same as with a release (see [Using SiteHop](usage.md)), except that a build made on your Mac opens without the Gatekeeper step. Your build and a release share the same data folder and settings.
+
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| [src/SiteHop/](../src/SiteHop/) | The app's Swift sources, one module built by `build.sh` (see the table below) |
+| [gluetun/compose.yaml](../gluetun/compose.yaml) | The Gluetun service. Each profile runs it as its own Compose project. `build.sh` copies it into the app bundle |
+| [src/Info.plist](../src/Info.plist) | Bundle name, identifier, icon, and version |
+| [src/AppIcon.png](../src/AppIcon.png) and [src/AppIcon.icns](../src/AppIcon.icns) | Icon artwork and macOS bundle icon |
+| [tests/e2e/](../tests/e2e/) | End-to-end tests that run the built app, written as ES modules for Node's test runner (see [Test](#test)) |
+| [package.json](../package.json) | Declares the minimum Node.js version and the `npm test` script. The tests have no npm dependencies |
+| [build.sh](../build.sh) | Compiles, bundles, and ad hoc signs the app |
+| [Package.swift](../Package.swift) | For editors only: tells SourceKit-LSP that `src/SiteHop` is one module. `build.sh` remains the build |
+| [.vscode/](../.vscode/) | VS Code tasks, debug configurations and recommended extensions (see [VS Code](#vs-code)) |
+| `bin/SiteHop.app` | Runnable build |
+
+| Source file | Contents |
+| --- | --- |
+| [main.swift](../src/SiteHop/main.swift) | Command-line tools, and the app start when there are no arguments |
+| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window: profiles, domain editor, per-profile runs, checks, server switching, the 10-minute watch, browser launch |
+| [ServersSheet.swift](../src/SiteHop/ServersSheet.swift) | The Servers… sheet, and the import sheet's zip choice |
+| [Browser.swift](../src/SiteHop/Browser.swift) | Known Chromium browsers, usual and separate modes, launch arguments |
+| [Domains.swift](../src/SiteHop/Domains.swift) | Domain validation, routes across profiles, overlap detection, PAC generation |
+| [PACServer.swift](../src/SiteHop/PACServer.swift) | The loopback server for the PAC |
+| [Profiles.swift](../src/SiteHop/Profiles.swift) | OpenVPN profile conversion, `.zip` unpacking, profile storage |
+| [Settings.swift](../src/SiteHop/Settings.swift) | Per-profile domains and port |
+| [ServerPool.swift](../src/SiteHop/ServerPool.swift) | DNS resolution, server lists, ranking, the runtime `profile.conf` |
+| [Gluetun.swift](../src/SiteHop/Gluetun.swift) | Compose projects, per-profile lock, start, stop, server tests |
+| [Tunnel.swift](../src/SiteHop/Tunnel.swift) | One profile's tunnel state for the window |
+| [DomainCheck.swift](../src/SiteHop/DomainCheck.swift) | Loading domains through a tunnel and directly, and the exit lookup |
+| [Commands.swift](../src/SiteHop/Commands.swift) | Running programs, finding `docker`, waiting for the engine |
+| [Colors.swift](../src/SiteHop/Colors.swift) | Green, orange, red and grey for result lines |
+
+## Build
+
+```sh
+./build.sh
+codesign --verify --strict bin/SiteHop.app
+```
+
+`build.sh` compiles every file in [src/SiteHop/](../src/SiteHop/) for `arm64` with a macOS 13 deployment target, adds [src/Info.plist](../src/Info.plist), the icon and [gluetun/compose.yaml](../gluetun/compose.yaml), signs the bundle ad hoc, and copies it to `bin/SiteHop.app`. Quit a running SiteHop and open it again after a build to use the new version.
+
+`DEBUG=1 ./build.sh` builds without optimization and writes the debug symbols to `bin/SiteHop.app.dSYM`, where the debugger finds them.
+
+For an Intel Mac on macOS 13–26, build a universal app with `UNIVERSAL=1 ./build.sh`. It adds an `x86_64` slice, joined with `lipo`. Its link prints `ignoring file ... libswiftCompatibilityPacks.a: fat file missing arch 'x86_64'`; that library back-deploys a Swift feature the app doesn't use. The Intel slice is off by default: on Apple silicon it can only run through Rosetta, which macOS 28 drops for apps like this one. Running it there, for example with `arch -x86_64`, makes macOS 27 show an "App Update Required" notice. The Intel slice has only been run under Rosetta, not on an Intel Mac.
+
+## Test
+
+```sh
+npm test
+```
+
+`npm test` runs `node --test 'tests/e2e/*.test.js'`; either works. These are end-to-end tests: they run the built app's command-line tools as a user would, and evaluate the PAC it writes as JavaScript, the way the browser does. They use `bin/SiteHop.app`, or the executable in `SITEHOP_BIN`. Each test sets `SITEHOP_DATA_DIR` to its own temporary folder, so it never touches your real profiles. None needs Docker, a VPN profile or the network beyond resolving `localhost`.
+
+| Test file | Covers |
+| --- | --- |
+| [tests/e2e/pac.test.js](../tests/e2e/pac.test.js) | The PAC for one domain list: matching, bypasses, invalid input |
+| [tests/e2e/profile-import.test.js](../tests/e2e/profile-import.test.js) | Conversion, credentials, permissions, replacing, zips, rejected profiles |
+| [tests/e2e/server-pool.test.js](../tests/e2e/server-pool.test.js) | Server lists, `profile.conf`, ticks, unlisted servers, unresolvable hosts |
+| [tests/e2e/profiles.test.js](../tests/e2e/profiles.test.js) | Several profiles: ports, domain lists, overlap warning, longest-match PAC, replacing keeps settings |
+| [tests/e2e/helpers.js](../tests/e2e/helpers.js) | Shared workspace, runner and PAC evaluation |
+
+The live checks in [Command-line tools](command-line.md) and [Troubleshooting](troubleshooting.md) do use Docker and the real tunnels.
+
+## VS Code
+
+Open the project folder in VS Code and install the recommended extensions when asked: Swift (`swiftlang.swift-vscode`) for completion, navigation and errors, and LLDB DAP (`llvm-vs-code-extensions.lldb-dap`) for debugging. The Swift extension indexes the sources through `Package.swift`; its background compilation is off, because `build.sh` does the building.
+
+| Action | How |
+| --- | --- |
+| Build | **⇧⌘B** runs the **Build** task (`./build.sh`). **Build (debug)** and **Build (universal)** are under **Tasks: Run Build Task**. Compiler errors appear in the Problems panel |
+| Test | **Tasks: Run Test Task** builds, then runs `npm test` |
+| Run | The **Open SiteHop** task builds, quits a running SiteHop (which stops its tunnels), and opens the new build |
+| Debug the window | **Run and Debug** → **Debug SiteHop window** (F5) makes a debug build and starts the app under the debugger, so breakpoints in any file work |
+| Debug a command | **Debug SiteHop command** asks which command-line tool to run, for the profile selected in the window |
+| Command-line tools | Tasks **SiteHop: list profiles**, **start tunnel**, **check domains**, **servers** and **stop tunnel**. Those that take a profile ask for its name; leave it empty for the profile selected in the window |
+
+Run tasks with **⇧⌘P** → **Tasks: Run Task**. The definitions are in [.vscode/tasks.json](../.vscode/tasks.json) and [.vscode/launch.json](../.vscode/launch.json).

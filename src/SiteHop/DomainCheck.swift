@@ -1,0 +1,127 @@
+import Foundation
+
+/// A session through the proxy on `port`, or over the normal route when `port` is nil.
+func checkSession(port: Int?) -> URLSession {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.timeoutIntervalForRequest = 20
+    configuration.timeoutIntervalForResource = 30
+    configuration.urlCache = nil
+    configuration.httpCookieStorage = nil
+    configuration.connectionProxyDictionary = port.map {
+        ["HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": $0,
+         "HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": $0]
+    } ?? ["HTTPEnable": 0, "HTTPSEnable": 0]
+    return URLSession(configuration: configuration)
+}
+
+func describe(_ result: Result<Int, Error>) -> String {
+    switch result {
+    case .success(let code): return "HTTP \(code)"
+    case .failure(let error as URLError):
+        switch error.code {
+        case .timedOut: return "timed out"
+        case .cannotConnectToHost, .networkConnectionLost: return "no connection"
+        case .cannotFindHost, .dnsLookupFailed: return "host not found"
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate: return "TLS error"
+        default: return "error \(error.code.rawValue)"
+        }
+    case .failure(let error as NSError) where error.domain == kCFErrorDomainCFNetwork as String && error.code == 310:
+        return "proxy couldn’t reach the site"
+    case .failure(let error): return "error \((error as NSError).code)"
+    }
+}
+
+struct DomainReport {
+    var lines: [String]
+    var summary: String
+    /// Domains that didn't load through the tunnel.
+    var failed: [String]
+    /// Failed domains that got no answer over the normal route either, so the site itself may be down.
+    var downEverywhere: [String] = []
+}
+
+/// Checks the domains through the tunnel only and returns those that failed. Blocking.
+func checkDomainsBlocking(_ domains: [String], port: Int) -> [String] {
+    let done = DispatchSemaphore(value: 0)
+    var failed: [String] = []
+    checkDomains(domains, port: port, direct: false) { report in
+        failed = report.failed
+        done.signal()
+    }
+    done.wait()
+    return failed
+}
+
+/// Loads https://<domain>/ through the tunnel and, when `direct` is set, over the normal route too.
+func checkDomains(_ domains: [String], port: Int, direct: Bool = true, completion: @escaping (DomainReport) -> Void) {
+    let sessions = (tunnel: checkSession(port: port), direct: checkSession(port: nil))
+    let lock = NSLock()
+    var results: [String: (tunnel: Result<Int, Error>?, direct: Result<Int, Error>?)] = [:]
+    let group = DispatchGroup()
+
+    for domain in domains {
+        guard let url = URL(string: "https://\(domain)/") else { continue }
+        for viaTunnel in direct ? [true, false] : [true] {
+            group.enter()
+            var request = URLRequest(url: url)
+            request.setValue("text/html,*/*", forHTTPHeaderField: "Accept")
+            let session = viaTunnel ? sessions.tunnel : sessions.direct
+            // VPN exits are sometimes slow to answer the first request, so a failure gets one retry.
+            func attempt(_ remaining: Int) {
+                session.dataTask(with: request) { _, response, error in
+                    if error != nil, remaining > 0 { attempt(remaining - 1); return }
+                    let result: Result<Int, Error> = error.map { .failure($0) }
+                        ?? .success((response as? HTTPURLResponse)?.statusCode ?? 0)
+                    lock.lock()
+                    if viaTunnel { results[domain, default: (nil, nil)].tunnel = result }
+                    else { results[domain, default: (nil, nil)].direct = result }
+                    lock.unlock()
+                    group.leave()
+                }.resume()
+            }
+            attempt(viaTunnel ? 1 : 0)
+        }
+    }
+
+    group.notify(queue: .global()) {
+        sessions.tunnel.finishTasksAndInvalidate()
+        sessions.direct.finishTasksAndInvalidate()
+        var failed: [String] = []
+        var down: [String] = []
+        let lines = domains.map { domain -> String in
+            let entry = results[domain]
+            let tunnel = entry?.tunnel ?? .failure(URLError(.unknown))
+            var ok = false
+            if case .success(let code) = tunnel, (200..<400).contains(code) { ok = true }
+            if !ok { failed.append(domain) }
+            if !ok, case .failure? = entry?.direct { down.append(domain) }
+            let line = "\(ok ? "✓" : "✗") \(domain): \(describe(tunnel)) through the tunnel"
+            guard direct else { return line }
+            return line + " (\(describe(entry?.direct ?? .failure(URLError(.unknown)))) direct)"
+        }
+        let summary = failed.isEmpty
+            ? "All \(domains.count) domains load through the tunnel."
+            : "\(failed.count) of \(domains.count) domains don’t load through the tunnel."
+        completion(DomainReport(lines: lines, summary: summary, failed: failed, downEverywhere: down))
+    }
+}
+
+/// The public address and place the tunnel's traffic leaves from, such as "203.0.113.7 · Frankfurt, DE".
+/// Asks ipinfo.io through the tunnel, and api.ipify.org for the address alone when that fails. Calls back on any queue.
+func fetchExit(port: Int, completion: @escaping (String?) -> Void) {
+    let session = checkSession(port: port)
+    session.dataTask(with: URL(string: "https://ipinfo.io/json")!) { data, _, _ in
+        if let data, let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let ip = info["ip"] as? String {
+            let place = [info["city"] as? String, info["country"] as? String].compactMap { $0 }.filter { !$0.isEmpty }
+            session.finishTasksAndInvalidate()
+            completion(place.isEmpty ? ip : "\(ip) · \(place.joined(separator: ", "))")
+            return
+        }
+        session.dataTask(with: URL(string: "https://api.ipify.org")!) { data, _, _ in
+            session.finishTasksAndInvalidate()
+            let ip = data.map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+            completion(ip.flatMap { isIPv4($0) || $0.contains(":") ? $0 : nil })
+        }.resume()
+    }.resume()
+}

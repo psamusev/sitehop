@@ -1,0 +1,99 @@
+// OpenVPN profile conversion and import: files, credentials, permissions, zips and rejected profiles.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { workspace, write, zip, mode, sampleProfile, sampleFiles } from './helpers.js';
+
+const unpacked = () => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('SiteHop-import-'));
+
+test('a plain .ovpn converts and imports with private files', (t) => {
+  const { work, data, run } = workspace(t);
+  const plain = path.join(work, 'plain');
+  write(path.join(plain, 'Frankfurt TCP.ovpn'), sampleProfile);
+  for (const name of sampleFiles) write(path.join(plain, name), `data ${name}\n`);
+
+  let result = run(['--convert-profile', path.join(plain, 'Frankfurt TCP.ovpn')]);
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.stdout.split('\n');
+  for (const expected of ['auth-user-pass', 'ca /gluetun/profile/ca.crt', 'cert /gluetun/profile/client_one.crt',
+    'key /gluetun/profile/client.key', 'tls-auth /gluetun/profile/ta.key 1', '<tls-crypt>', 'inline-secret']) {
+    assert.ok(lines.includes(expected), `missing line: ${expected}\n${result.stdout}`);
+  }
+  assert.match(result.stderr, /needs credentials/);
+
+  result = run(['--import-profile', path.join(plain, 'Frankfurt TCP.ovpn'), 'Frankfurt TCP'], 'user1\npass1\n');
+  assert.equal(result.status, 0, result.stderr);
+  const stored = path.join(data, 'profiles', 'Frankfurt TCP');
+  assert.equal(fs.readFileSync(path.join(stored, 'openvpn_user'), 'utf8'), 'user1\n');
+  assert.equal(fs.readFileSync(path.join(stored, 'openvpn_password'), 'utf8'), 'pass1\n');
+  assert.equal(fs.readFileSync(path.join(stored, 'openvpn', 'client_one.crt'), 'utf8'), 'data certs/client one.crt\n');
+  for (const dir of [data, path.join(data, 'profiles'), stored, path.join(stored, 'openvpn')]) assert.equal(mode(dir), '700', dir);
+  for (const file of ['openvpn_user', 'openvpn_password', 'openvpn/profile.source.conf', 'openvpn/client.key']) {
+    assert.equal(mode(path.join(stored, file)), '600', file);
+  }
+  assert.match(run(['--list-profiles']).stdout, /Frankfurt TCP/);
+
+  // Importing again under the same name replaces it.
+  result = run(['--import-profile', path.join(plain, 'Frankfurt TCP.ovpn'), 'Frankfurt TCP'], 'user2\npass2\n');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(stored, 'openvpn_user'), 'utf8'), 'user2\n');
+
+  // Credentials are required when the profile asks for them.
+  assert.equal(run(['--import-profile', path.join(plain, 'Frankfurt TCP.ovpn'), 'Other'], '').status, 1);
+});
+
+test('zips: profile in a subfolder, a choice between profiles, no escape from the archive', (t) => {
+  const { work, data, run } = workspace(t);
+  const before = unpacked();
+
+  const packed = path.join(work, 'packed');
+  write(path.join(packed, 'Provider', 'openvpn.ovpn'), sampleProfile);
+  for (const name of sampleFiles) write(path.join(packed, 'Provider', name), `zip ${name}\n`);
+  write(path.join(packed, '__MACOSX', 'Provider', '._openvpn.ovpn'), 'junk');
+  zip(packed, path.join(work, 'Germany.zip'));
+  let result = run(['--import-profile', path.join(work, 'Germany.zip'), 'Germany'], 'u\np\n');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(data, 'profiles', 'Germany', 'openvpn', 'ca.crt'), 'utf8'), 'zip ca.crt\n');
+
+  const multi = path.join(work, 'multi');
+  for (const name of ['a/one.ovpn', 'b/two.ovpn']) write(path.join(multi, name), 'client\nremote x 1194\n');
+  zip(multi, path.join(work, 'multi.zip'));
+  result = run(['--convert-profile', path.join(work, 'multi.zip')]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /a\/one\.ovpn, b\/two\.ovpn/);
+  assert.equal(run(['--convert-profile', path.join(work, 'multi.zip'), 'b/two.ovpn']).status, 0);
+
+  const escape = path.join(work, 'escape');
+  write(path.join(escape, 'p.ovpn'), 'client\nremote x 1194\nca ../plain/ca.crt\n');
+  zip(escape, path.join(work, 'escape.zip'));
+  result = run(['--convert-profile', path.join(work, 'escape.zip')]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /isn’t next to it|outside the archive/);
+  write(path.join(work, 'outside.crt'), 'outside\n');
+  write(path.join(escape, 'p.ovpn'), `client\nremote x 1194\nca ${path.join(work, 'outside.crt')}\n`);
+  zip(escape, path.join(work, 'escape2.zip'));
+  assert.match(run(['--convert-profile', path.join(work, 'escape2.zip')]).stderr, /outside the archive/);
+
+  assert.deepEqual(unpacked().filter((n) => !before.includes(n)), [], 'an unpacked archive was not removed');
+});
+
+test('profiles that run programs or are broken are rejected', (t) => {
+  const { work, run } = workspace(t);
+  const bad = path.join(work, 'bad');
+  const cases = {
+    'script.ovpn': ['client\nremote x 1194\nup /bin/sh\n', /runs a program/],
+    'missing.ovpn': ['client\nremote x 1194\nca nope.crt\n', /nope\.crt/],
+    'noremote.ovpn': ['client\nca [inline]\n', /no remote/],
+    'open.ovpn': ['client\nremote x 1194\n<ca>\nabc\n', /never closed/],
+  };
+  for (const [name, [text, message]] of Object.entries(cases)) {
+    write(path.join(bad, name), text);
+    const result = run(['--convert-profile', path.join(bad, name)]);
+    assert.equal(result.status, 1, name);
+    assert.match(result.stderr, message, name);
+  }
+  write(path.join(bad, 'empty.zip'), 'not a zip');
+  assert.equal(run(['--convert-profile', path.join(bad, 'empty.zip')]).status, 1);
+});

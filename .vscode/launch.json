@@ -1,0 +1,43 @@
+{
+  // Debug SiteHop with lldb-dap (extension llvm-vs-code-extensions.lldb-dap). Each starts with a debug build.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug SiteHop window",
+      "type": "lldb-dap",
+      "request": "launch",
+      "program": "${workspaceFolder}/bin/SiteHop.app/Contents/MacOS/SiteHop",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Build (debug)"
+    },
+    {
+      "name": "Debug SiteHop command",
+      "type": "lldb-dap",
+      "request": "launch",
+      "program": "${workspaceFolder}/bin/SiteHop.app/Contents/MacOS/SiteHop",
+      "args": ["${input:command}"],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Build (debug)"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "command",
+      "type": "pickString",
+      "description": "Command-line tool to debug. It uses the profile selected in the window.",
+      "options": [
+        "--list-profiles",
+        "--servers",
+        "--print-profiles-pac",
+        "--print-runtime-config",
+        "--check-backend",
+        "--check-domains",
+        "--exit",
+        "--test-servers",
+        "--stop-backend"
+      ],
+      "default": "--list-profiles"
+    }
+  ]
+}

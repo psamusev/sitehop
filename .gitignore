@@ -1,0 +1,16 @@
+# Build output: rebuild with ./build.sh
+bin/
+
+# macOS
+.DS_Store
+
+# Never commit VPN profiles or credentials. SiteHop keeps them in
+# ~/Library/Application Support/SiteHop, outside this project; these patterns guard against copies.
+*.ovpn
+*.zip
+openvpn_user
+openvpn_password
+
+# Swift package build folder (editor indexing, swift build)
+.build/
+.swiftpm/

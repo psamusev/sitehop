@@ -1,0 +1,92 @@
+{
+  // Build, test and run SiteHop. ⇧⌘B runs the default build, and "Tasks: Run Test Task" runs the tests.
+  "version": "2.0.0",
+  "options": {
+    "env": { "SITEHOP": "${workspaceFolder}/bin/SiteHop.app/Contents/MacOS/SiteHop" }
+  },
+  "tasks": [
+    {
+      "label": "Build",
+      "detail": "./build.sh: optimized arm64 app in bin/SiteHop.app",
+      "type": "shell",
+      "command": "./build.sh",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$swiftc"
+    },
+    {
+      "label": "Build (debug)",
+      "detail": "DEBUG=1 ./build.sh: no optimization, debug symbols in bin/SiteHop.app.dSYM",
+      "type": "shell",
+      "command": "./build.sh",
+      "options": { "env": { "DEBUG": "1" } },
+      "group": "build",
+      "problemMatcher": "$swiftc"
+    },
+    {
+      "label": "Build (universal)",
+      "detail": "UNIVERSAL=1 ./build.sh: adds an Intel slice for Intel Macs",
+      "type": "shell",
+      "command": "./build.sh",
+      "options": { "env": { "UNIVERSAL": "1" } },
+      "group": "build",
+      "problemMatcher": "$swiftc"
+    },
+    {
+      "label": "Test",
+      "detail": "Build, then run the end-to-end tests with npm test",
+      "type": "shell",
+      "command": "npm test",
+      "dependsOn": "Build",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Open SiteHop",
+      "detail": "Build, quit a running SiteHop, and open the new build",
+      "type": "shell",
+      "command": "if pgrep -x SiteHop >/dev/null; then osascript -e 'tell application id \"io.github.sitehop\" to quit'; for i in {1..60}; do pgrep -x SiteHop >/dev/null || break; sleep 0.5; done; fi; open bin/SiteHop.app",
+      "dependsOn": "Build",
+      "problemMatcher": []
+    },
+    {
+      "label": "SiteHop: list profiles",
+      "type": "shell",
+      "command": "\"$SITEHOP\" --list-profiles",
+      "problemMatcher": []
+    },
+    {
+      "label": "SiteHop: start tunnel",
+      "detail": "--check-backend: start a profile's tunnel and wait until it is healthy",
+      "type": "shell",
+      "command": "p='${input:profile}'; \"$SITEHOP\" --check-backend ${p:+\"$p\"}",
+      "problemMatcher": []
+    },
+    {
+      "label": "SiteHop: check domains",
+      "detail": "--check-domains and --exit: a profile's domains through its running tunnel, and the exit",
+      "type": "shell",
+      "command": "p='${input:profile}'; \"$SITEHOP\" --exit ${p:+\"$p\"}; \"$SITEHOP\" --check-domains ${p:+\"$p\"}",
+      "problemMatcher": []
+    },
+    {
+      "label": "SiteHop: servers",
+      "type": "shell",
+      "command": "p='${input:profile}'; \"$SITEHOP\" --servers ${p:+\"$p\"}",
+      "problemMatcher": []
+    },
+    {
+      "label": "SiteHop: stop tunnel",
+      "detail": "--stop-backend: docker compose down for a profile",
+      "type": "shell",
+      "command": "p='${input:profile}'; \"$SITEHOP\" --stop-backend ${p:+\"$p\"}",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "profile",
+      "type": "promptString",
+      "description": "Profile name, as --list-profiles shows it. Leave empty for the profile selected in the window."
+    }
+  ]
+}

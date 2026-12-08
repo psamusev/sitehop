@@ -1,0 +1,101 @@
+import Foundation
+
+/// Starts one profile's Gluetun and tells waiters when it is ready. Main thread only.
+final class Tunnel {
+    enum State { case idle, starting, ready, failed(String) }
+
+    let profile: String
+    var onChange: ((State) -> Void)?
+    private(set) var state: State = .idle { didSet { onChange?(state) } }
+    private var started = false
+    private var generation = 0
+    private var waiters: [(String?) -> Void] = []
+    private let queue: DispatchQueue
+
+    init(profile: String) {
+        self.profile = profile
+        queue = DispatchQueue(label: "sitehop.tunnel.\(profile)")
+    }
+
+    var isReady: Bool { if case .ready = state { return true }; return false }
+    var isIdle: Bool { if case .idle = state { return true }; return false }
+
+    func start() {
+        generation += 1
+        let current = generation
+        started = true
+        state = .starting
+        let profile = profile
+        queue.async {
+            var failure: String?
+            do { try startGluetun(profile: profile, openEngineApp: true) } catch { failure = error.localizedDescription }
+            DispatchQueue.main.async {
+                guard current == self.generation else { return }
+                self.settle(failure)
+            }
+        }
+    }
+
+    private func settle(_ failure: String?) {
+        state = failure.map { .failed($0) } ?? .ready
+        let pending = waiters
+        waiters = []
+        pending.forEach { $0(failure) }
+    }
+
+    /// Calls back with nil once the tunnel is ready, or with an error message.
+    func whenReady(_ completion: @escaping (String?) -> Void) {
+        switch state {
+        case .ready:
+            completion(nil)
+        case .starting:
+            waiters.append(completion)
+        case .idle, .failed:
+            waiters.append(completion)
+            start()
+        }
+    }
+
+    /// Tests servers on the tunnel's queue, then leaves the tunnel on the first that passed, or the best ticked one.
+    /// `progress` and `completion` run on the main thread. Starting or stopping the tunnel abandons the run.
+    func testServers(_ addresses: [String], domains: [String], stopAtFirstPass: Bool, tickReachable: Bool,
+                     progress: @escaping (_ index: Int, _ address: String, _ result: PoolServer?) -> Void,
+                     completion: @escaping (_ passed: PoolServer?, _ failure: String?) -> Void) {
+        generation += 1
+        let current = generation
+        let profile = profile
+        started = true
+        state = .starting
+        queue.async {
+            let stale = { DispatchQueue.main.sync { current != self.generation } }
+            let passed = runServerTests(profile: profile, addresses: addresses, domains: domains,
+                                        stopAtFirstPass: stopAtFirstPass, shouldStop: stale) { index, address, result in
+                DispatchQueue.main.async { if current == self.generation { progress(index, address, result) } }
+            }
+            if stale() { return }
+            if tickReachable { _ = try? tickReachableServers(profile: profile, domains: domains) }
+            var failure: String?
+            do { try startGluetun(profile: profile, address: passed?.address) } catch { failure = error.localizedDescription }
+            DispatchQueue.main.async {
+                guard current == self.generation else { return }
+                self.settle(failure)
+                completion(passed, failure)
+            }
+        }
+    }
+
+    func stop(completion: @escaping () -> Void) {
+        generation += 1
+        let pending = waiters
+        waiters = []
+        pending.forEach { $0("The tunnel stopped.") }
+        guard started else { completion(); return }
+        started = false
+        state = .idle
+        let profile = profile
+        queue.async {
+            try? stopGluetun(profile: profile)
+            DispatchQueue.main.async(execute: completion)
+        }
+    }
+}

@@ -1,0 +1,7 @@
+{
+  // build.sh is the build; the Swift extension uses Package.swift only to index the sources.
+  "swift.backgroundCompilation": false,
+  // Its generated configurations would run a SwiftPM build without the app bundle; use launch.json's instead.
+  "swift.autoGenerateLaunchConfigurations": false,
+  "files.exclude": { "**/.DS_Store": true, ".build": true, ".swiftpm": true }
+}

@@ -1,0 +1,225 @@
+import AppKit
+
+func fail(_ error: Error) -> Never {
+    FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+    exit(1)
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+
+/// The profile named after the command, or the one selected in the window; nil when there is none.
+/// A name that isn't an imported profile ends the program with a message.
+func profileArgument() -> String? {
+    guard arguments.count > 1 else { return ProfileStore.selected }
+    guard ProfileStore.names().contains(arguments[1]) else {
+        fail(SetupError("There is no profile “\(arguments[1])”. See --list-profiles."))
+    }
+    return arguments[1]
+}
+// Print each line as it comes, also when the output goes to a file or pipe.
+setvbuf(stdout, nil, _IOLBF, 0)
+switch arguments.first {
+case "--print-pac":
+    do {
+        let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        print(try makePAC(parseDomains(input)))
+    } catch { fail(error) }
+
+case "--serve-test-pac":
+    do {
+        let server = try PACServer(script: makePAC(routes: routes(Settings.active())))
+        server.start { result in
+            switch result {
+            case .success(let url):
+                print(url)
+                fflush(stdout)
+            case .failure(let error): fail(error)
+            }
+        }
+        withExtendedLifetime(server) { dispatchMain() }
+    } catch { fail(error) }
+
+case "--list-profiles":
+    // * marks the profile the window shows; each line has the tunnel's port and the number of domains.
+    let selected = ProfileStore.selected
+    for (name, settings) in Settings.all() {
+        let domains = settings.domains.isEmpty ? "off, no domains" : "\(settings.domains.count) domain\(settings.domains.count == 1 ? "" : "s")"
+        print("\(name == selected ? "*" : " ") \(name)  port \(settings.port)  \(domains)")
+    }
+    for overlap in overlaps(Settings.all()) {
+        print("warning: \(overlap.domain) is in \(overlap.profiles.joined(separator: ", ")); \(overlap.profiles[0]) carries it")
+    }
+
+case "--set-domains":
+    // --set-domains <name>: the profile's domains from stdin, one per line. An empty list turns the profile off.
+    do {
+        guard arguments.count >= 2, ProfileStore.names().contains(arguments[1]) else {
+            throw SetupError("Usage: --set-domains <profile> < domains")
+        }
+        let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        var settings = Settings.load(arguments[1])
+        settings.domains = try parseDomains(input, allowEmpty: true)
+        try Settings.save(settings, arguments[1])
+        print("\(arguments[1]): \(settings.domains.count) domains on port \(settings.port)")
+    } catch { fail(error) }
+
+case "--print-profiles-pac":
+    // The PAC the browser gets: every profile's domains, each to its own tunnel's port.
+    do { print(try makePAC(routes: routes(Settings.active()))) } catch { fail(error) }
+
+case "--convert-profile":
+    // --convert-profile <file.ovpn|file.zip> [profile inside zip]
+    do {
+        guard arguments.count >= 2 else { throw SetupError("Usage: --convert-profile <file.ovpn|file.zip> [profile in zip]") }
+        let source = try ProfileSource(url: URL(fileURLWithPath: arguments[1]))
+        defer { source.cleanup() }
+        let profile = arguments.count > 2
+            ? source.profiles.first { source.label(for: $0) == arguments[2] } : source.profiles.first
+        guard let profile, arguments.count > 2 || source.profiles.count == 1 else {
+            throw SetupError("Choose a profile: " + source.profiles.map(source.label(for:)).joined(separator: ", "))
+        }
+        let converted = try convertProfile(at: profile, within: source.root)
+        print(converted.config)
+        for file in converted.files { FileHandle.standardError.write(Data("file \(file.name)\n".utf8)) }
+        if converted.needsCredentials { FileHandle.standardError.write(Data("needs credentials\n".utf8)) }
+    } catch { fail(error) }
+
+case "--import-profile":
+    // --import-profile <file.ovpn|file.zip> <name> [profile inside zip]; username and password on stdin lines.
+    do {
+        guard arguments.count >= 3 else {
+            throw SetupError("Usage: --import-profile <file.ovpn|file.zip> <name> [profile in zip] < credentials")
+        }
+        let source = try ProfileSource(url: URL(fileURLWithPath: arguments[1]))
+        defer { source.cleanup() }
+        let profile = arguments.count > 3
+            ? source.profiles.first { source.label(for: $0) == arguments[3] } : source.profiles.first
+        guard let profile, arguments.count > 3 || source.profiles.count == 1 else {
+            throw SetupError("Choose a profile: " + source.profiles.map(source.label(for:)).joined(separator: ", "))
+        }
+        let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+            .components(separatedBy: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\r")) }
+        let name = ProfileStore.cleanName(arguments[2])
+        try ProfileStore.save(try convertProfile(at: profile, within: source.root), as: name,
+                              user: input.first ?? "", password: input.count > 1 ? input[1] : "")
+        if UserDefaults.standard.string(forKey: selectedProfileKey) == nil { ProfileStore.selected = name }
+        print("Imported \(name)")
+    } catch { fail(error) }
+
+case "--servers":
+    // --servers [name]: the profile's server list. * marks the server in use, [x] a ticked server.
+    do {
+        guard let profile = profileArgument() else {
+            throw SetupError("Import an OpenVPN profile first.")
+        }
+        let pool = try Pool.refresh(profile)
+        let domains = Settings.load(profile).domains
+        for server in pool.servers {
+            let result: String
+            switch server.reachable(for: domains) {
+            case true?: result = "ok"
+            case false?: result = server.error.map { "tunnel failed: \($0)" } ?? "failed: " + server.failedDomains.joined(separator: ", ")
+            case nil: result = "not tested"
+            }
+            print("\(server.address == pool.current ? "*" : " ") [\(server.enabled ? "x" : " ")] \(server.address)  \(result)\(server.inDNS ? "" : "  (not currently listed)")")
+        }
+    } catch { fail(error) }
+
+case "--tick-servers":
+    // --tick-servers <name> <address>...: tick exactly these servers.
+    do {
+        guard arguments.count >= 3 else { throw SetupError("Usage: --tick-servers <name> <address>...") }
+        let wanted = Set(arguments.dropFirst(2))
+        try Pool.refresh(arguments[1])
+        try Pool.update(arguments[1]) { pool in
+            for index in pool.servers.indices { pool.servers[index].enabled = wanted.contains(pool.servers[index].address) }
+        }
+    } catch { fail(error) }
+
+case "--test-servers":
+    // --test-servers [name]: test every server with the saved domain list, tick those that pass, settle on one.
+    do {
+        guard let profile = profileArgument() else {
+            throw SetupError("Import an OpenVPN profile first.")
+        }
+        let domains = Settings.load(profile).domains
+        guard !domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
+        let addresses = try Pool.refresh(profile).servers.map(\.address)
+        let passed = runServerTests(profile: profile, addresses: addresses, domains: domains, stopAtFirstPass: false) { index, address, result in
+            guard let result else { return }
+            let outcome = result.reachable(for: domains) == true ? "ok"
+                : result.error.map { "tunnel failed: \($0)" } ?? "failed: " + result.failedDomains.joined(separator: ", ")
+            print("\(index + 1)/\(addresses.count) \(address)  \(outcome)")
+        }
+        let count = try tickReachableServers(profile: profile, domains: domains)
+        try startGluetun(profile: profile, address: passed?.address)
+        print(count == 0 ? "No server loads every domain; ticks unchanged." : "\(count) servers ticked; using \(Pool.load(profile).current ?? "?")")
+    } catch { fail(error) }
+
+case "--print-runtime-config":
+    // --print-runtime-config [name] [address]
+    do {
+        guard let profile = profileArgument() else {
+            throw SetupError("Import an OpenVPN profile first.")
+        }
+        try writeRuntimeConfig(profile: profile, address: arguments.count > 2 ? arguments[2] : nil)
+        print(try String(contentsOf: ProfileStore.configDirectory(for: profile).appendingPathComponent(profileConfigName),
+                         encoding: .utf8))
+    } catch { fail(error) }
+
+case "--check-domains":
+    // --check-domains [name]: the profile's domains through its tunnel and directly. The tunnel must be running.
+    do {
+        guard let profile = profileArgument() else {
+            throw SetupError("Import an OpenVPN profile first.")
+        }
+        let settings = Settings.load(profile)
+        guard !settings.domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
+        let done = DispatchSemaphore(value: 0)
+        var allPassed = false
+        checkDomains(settings.domains, port: settings.port) { report in
+            print(([report.summary] + report.lines).joined(separator: "\n"))
+            allPassed = report.failed.isEmpty
+            done.signal()
+        }
+        done.wait()
+        exit(allPassed ? 0 : 1)
+    } catch { fail(error) }
+
+case "--exit":
+    // --exit [name]: the public address and place the profile's running tunnel leaves from.
+    guard let profile = profileArgument() else {
+        fail(SetupError("Import an OpenVPN profile first."))
+    }
+    let done = DispatchSemaphore(value: 0)
+    var exitText: String?
+    fetchExit(port: Settings.load(profile).port) { exitText = $0; done.signal() }
+    done.wait()
+    guard let exitText else { fail(SetupError("The exit can’t be found. Is the tunnel of “\(profile)” running?")) }
+    print(exitText)
+
+case "--check-backend":
+    do {
+        guard let profile = profileArgument() else {
+            throw SetupError("Import an OpenVPN profile first.")
+        }
+        try startGluetun(profile: profile)
+        print("Gluetun healthy at 127.0.0.1:\(Settings.load(profile).port) through \(profile), project \(composeProject(profile))")
+    } catch { fail(error) }
+
+case "--stop-backend":
+    do {
+        guard let profile = profileArgument() else {
+            throw SetupError("Import an OpenVPN profile first.")
+        }
+        try stopGluetun(profile: profile)
+        print("Gluetun stopped")
+    } catch { fail(error) }
+
+default:
+    let app = NSApplication.shared
+    let launcher = Launcher()
+    app.setActivationPolicy(.regular)
+    app.delegate = launcher
+    app.run()
+}

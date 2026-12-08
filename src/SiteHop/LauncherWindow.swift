@@ -1,0 +1,1037 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// How often running tunnels are checked again: often enough to catch a failing server within minutes,
+/// rarely enough not to add noticeable traffic.
+let watchInterval: TimeInterval = 10 * 60
+
+/// One profile's tunnel and the state of its domain check. Main thread only.
+final class ProfileRun {
+    let name: String
+    let tunnel: Tunnel
+    var checking = false
+    /// Whether a domain check has finished on the tunnel as it runs now.
+    var checkFinished = false
+    /// True while servers are being tested, so the tunnel's restarts don't start their own domain checks.
+    var serverTesting = false
+    var results = "Domain check runs when the tunnel is ready."
+    /// Where the tunnel's traffic leaves, such as "203.0.113.7 · Frankfurt, DE".
+    var exit: String?
+    var lastChecked: Date?
+
+    init(name: String) {
+        self.name = name
+        tunnel = Tunnel(profile: name)
+    }
+
+    var settings: ProfileSettings { Settings.load(name) }
+    var isActive: Bool { !settings.domains.isEmpty }
+}
+
+final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 800),
+                                  styleMask: [.titled, .closable, .miniaturizable],
+                                  backing: .buffered, defer: false)
+    private let editor = NSTextView()
+    private let domainsLabel = NSTextField(labelWithString: "Domains")
+    private let launch = NSButton()
+    private let status = NSTextField(wrappingLabelWithString: "")
+    private let profiles = NSPopUpButton()
+    private let importButton = NSButton()
+    private let serversButton = NSButton()
+    private let tunnelStatus = NSTextField(wrappingLabelWithString: "")
+    private let checkButton = NSButton()
+    private let checkResults = NSTextField(wrappingLabelWithString: "")
+    private let overlapNote = NSTextField(wrappingLabelWithString: "")
+    private let browserPopup = NSPopUpButton()
+    private let modePopup = NSPopUpButton()
+    private let note = NSTextField(wrappingLabelWithString: "")
+    private var browsers: [Browser] = []
+    private var runs: [String: ProfileRun] = [:]
+    /// The profile whose domains the editor shows.
+    private var selectedName: String?
+    private var busy = false
+    private var quitting = false
+    private var observedApp: NSRunningApplication?
+    private var observedBrowser: Browser?
+    private var observedMode: BrowserMode?
+    private var pacServer: PACServer?
+    private var rulesFetched = false
+    private var serversSheet: ServersSheet?
+    private var watchTimer: Timer?
+    private let timeFormat: DateFormatter = {
+        let format = DateFormatter()
+        format.timeStyle = .short
+        return format
+    }()
+
+    /// The check area's text, coloured line by line.
+    private var resultsText: String {
+        get { checkResults.stringValue }
+        set { checkResults.attributedStringValue = coloredLines(newValue, font: .monospacedSystemFont(ofSize: 11, weight: .regular)) }
+    }
+
+    private func run(_ name: String) -> ProfileRun {
+        if let run = runs[name] { return run }
+        let run = ProfileRun(name: name)
+        runs[name] = run
+        run.tunnel.onChange = { [weak self, weak run] _ in
+            guard let self, let run else { return }
+            // A restarted tunnel (new config or server) needs a new check before the browser launches.
+            if !run.tunnel.isReady {
+                run.checkFinished = false
+                run.exit = nil
+            }
+            self.updateLaunchEnabled()
+            self.showTunnelStates()
+            if run.tunnel.isReady, !run.serverTesting { self.runDomainCheck(run) }
+        }
+        return run
+    }
+
+    /// Runs of the profiles that have domains, in profile order.
+    private var activeRuns: [ProfileRun] {
+        ProfileStore.names().map(run).filter(\.isActive)
+    }
+
+    private var selectedRun: ProfileRun? { selectedName.map(run) }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        window.title = "SiteHop"
+        window.isReleasedWhenClosed = false
+        window.center()
+
+        let title = NSTextField(labelWithString: "SiteHop")
+        title.font = .systemFont(ofSize: 28, weight: .semibold)
+        let description = NSTextField(wrappingLabelWithString: "Your browser sends each profile’s domains and their subdomains through that profile’s VPN tunnel. Other sites use your Mac’s existing route.")
+        description.textColor = .secondaryLabelColor
+
+        let profileLabel = NSTextField(labelWithString: "VPN profile")
+        profileLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        profiles.target = self
+        profiles.action = #selector(profileChanged)
+        importButton.title = "Import…"
+        importButton.bezelStyle = .rounded
+        importButton.target = self
+        importButton.action = #selector(chooseProfileFile)
+        serversButton.title = "Servers…"
+        serversButton.bezelStyle = .rounded
+        serversButton.target = self
+        serversButton.action = #selector(showServers)
+        let profileRow = NSStackView(views: [profileLabel, profiles, importButton, serversButton])
+        profileRow.alignment = .centerY
+        profileRow.spacing = 10
+        tunnelStatus.font = .systemFont(ofSize: 12)
+
+        domainsLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        let scroll = NSScrollView()
+        scroll.borderType = .bezelBorder
+        scroll.hasVerticalScroller = true
+        editor.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        editor.textContainerInset = NSSize(width: 8, height: 8)
+        editor.isRichText = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isVerticallyResizable = true
+        editor.autoresizingMask = [.width]
+        editor.textContainer?.widthTracksTextView = true
+        editor.delegate = self
+        scroll.documentView = editor
+        overlapNote.font = .systemFont(ofSize: 12)
+        overlapNote.textColor = .systemOrange
+        overlapNote.isHidden = true
+
+        let browserLabel = NSTextField(labelWithString: "Browser")
+        browserLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        browsers = Browser.installed()
+        if browsers.isEmpty {
+            browserPopup.addItem(withTitle: "No Chromium browser found")
+            browserPopup.isEnabled = false
+        } else {
+            browsers.forEach { browserPopup.addItem(withTitle: $0.name) }
+            if let saved = Browser.saved, let index = browsers.firstIndex(of: saved) { browserPopup.selectItem(at: index) }
+        }
+        browserPopup.target = self
+        browserPopup.action = #selector(browserChanged)
+        modePopup.target = self
+        modePopup.action = #selector(modeChanged)
+        let browserRow = NSStackView(views: [browserLabel, browserPopup, modePopup])
+        browserRow.alignment = .centerY
+        browserRow.spacing = 10
+        note.textColor = .secondaryLabelColor
+        note.font = .systemFont(ofSize: 12)
+        launch.bezelStyle = .rounded
+        launch.keyEquivalent = "\r"
+        launch.target = self
+        launch.action = #selector(beginLaunch)
+        status.textColor = .secondaryLabelColor
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        checkButton.title = "Check Domains"
+        checkButton.bezelStyle = .rounded
+        checkButton.target = self
+        checkButton.action = #selector(checkDomainsClicked)
+        checkResults.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        checkResults.textColor = .secondaryLabelColor
+        let row = NSStackView(views: [status, checkButton, launch])
+        row.distribution = .fill
+        row.alignment = .centerY
+        row.spacing = 12
+
+        let stack = NSStackView(views: [title, description, profileRow, tunnelStatus, domainsLabel, scroll, overlapNote,
+                                        checkResults, browserRow, note, row])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.setCustomSpacing(20, after: description)
+        stack.setCustomSpacing(6, after: profileRow)
+        stack.setCustomSpacing(20, after: tunnelStatus)
+        stack.setCustomSpacing(6, after: scroll)
+        stack.setCustomSpacing(20, after: note)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView()
+        content.addSubview(stack)
+        window.contentView = content
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 23),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -22),
+            description.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            profiles.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
+            tunnelStatus.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            scroll.heightAnchor.constraint(equalToConstant: 105),
+            overlapNote.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            checkResults.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            browserPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 150),
+            note.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            launch.widthAnchor.constraint(greaterThanOrEqualToConstant: 140)
+        ])
+        installMenu()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(browserExited(_:)),
+                                                           name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        Settings.ensure()
+        reloadProfiles()
+        selectProfile(ProfileStore.selected)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if let browser = browsers.first(where: { $0.runningSeparate() != nil }), let leftover = browser.runningSeparate() {
+            // Its PAC server ended with the previous launcher session, so its rules no longer load.
+            observedApp = leftover
+            observedBrowser = browser
+            observedMode = .separate
+            status.stringValue = "The SiteHop \(browser.name) is running without this session’s rules. Relaunch it."
+        } else {
+            status.stringValue = "Ready"
+        }
+        updateBrowserTexts()
+        startActiveTunnels()
+        watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
+    }
+
+    private func installMenu() {
+        let menu = NSMenu()
+        let appMenuItem = NSMenuItem()
+        appMenuItem.submenu = NSMenu()
+        appMenuItem.submenu?.addItem(withTitle: "Import OpenVPN Profile…", action: #selector(chooseProfileFile), keyEquivalent: "o")
+        appMenuItem.submenu?.addItem(.separator())
+        appMenuItem.submenu?.addItem(withTitle: "Quit SiteHop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(appMenuItem)
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem()
+        editItem.submenu = edit
+        menu.addItem(editItem)
+        NSApp.mainMenu = menu
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { window.makeKeyAndOrderFront(nil) }
+        return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if quitting { return .terminateLater }
+        if let app = observedApp, !app.isTerminated, let browser = observedBrowser {
+            askAboutBrowser(app, browser, mode: observedMode ?? .usual)
+            return .terminateCancel
+        }
+        quitting = true
+        watchTimer?.invalidate()
+        // Keep a valid edit; an invalid one is dropped.
+        _ = try? saveDomains(parseDomains(editor.string, allowEmpty: true))
+        tunnelStatus.stringValue = "Stopping the tunnels…"
+        tunnelStatus.textColor = .secondaryLabelColor
+        let group = DispatchGroup()
+        for run in runs.values {
+            group.enter()
+            run.tunnel.stop { group.leave() }
+        }
+        group.notify(queue: .main) { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    /// The browser started from here carries SiteHop's rules until it restarts: once the tunnels stop, the listed
+    /// sites stop loading in it. Asks what to do with it before quitting; the usual profile is best restarted normally.
+    private func askAboutBrowser(_ app: NSRunningApplication, _ browser: Browser, mode: BrowserMode) {
+        let name = browser.name
+        let alert = NSAlert()
+        let choices: [(title: String, action: () -> Void)]
+        let leave = { [weak self] in
+            self?.observedApp = nil
+            NSApp.terminate(nil)
+        }
+        switch mode {
+        case .usual:
+            alert.messageText = "Restart \(name) without SiteHop?"
+            alert.informativeText = "\(name) is running with SiteHop’s rules. Once SiteHop quits, the listed sites stop loading there until \(name) restarts. Restarting it now brings back your tabs and leaves \(name) as it was before SiteHop."
+            choices = [
+                ("Restart \(name)", { [weak self] in
+                    self?.status.stringValue = "Restarting \(name)…"
+                    self?.quit([app]) { self?.reopenWithoutRules(browser) { NSApp.terminate(nil) } }
+                }),
+                ("Quit \(name)", { [weak self] in self?.quit([app]) { NSApp.terminate(nil) } }),
+                ("Leave It Running", leave),
+            ]
+        case .separate:
+            alert.messageText = "Quit the SiteHop \(name) too?"
+            alert.informativeText = "This \(name) profile is there for SiteHop’s rules. Once SiteHop quits, the listed sites stop loading in it. Its logins stay for the next launch."
+            choices = [
+                ("Quit Both", { [weak self] in self?.quit([app]) { NSApp.terminate(nil) } }),
+                ("Leave It Running", leave),
+            ]
+        }
+        choices.forEach { alert.addButton(withTitle: $0.title) }
+        alert.addButton(withTitle: "Cancel")
+        if !window.isVisible { window.makeKeyAndOrderFront(nil) }
+        alert.beginSheetModal(for: window) { response in
+            let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            if choices.indices.contains(index) { choices[index].action() }
+        }
+    }
+
+    /// Opens the browser's usual profile again without SiteHop's rules, with the tabs it had, then calls `next`.
+    private func reopenWithoutRules(_ browser: Browser, then next: @escaping () -> Void) {
+        guard let url = browser.url else { next(); return }
+        let options = NSWorkspace.OpenConfiguration()
+        options.arguments = ["--restore-last-session"]
+        NSWorkspace.shared.openApplication(at: url, configuration: options) { _, _ in
+            DispatchQueue.main.async(execute: next)
+        }
+    }
+
+    func textDidChange(_ notification: Notification) {
+        showOverlaps()
+        guard !busy else { return }
+        status.stringValue = "Changes apply when you check the domains or launch the browser."
+    }
+
+    // MARK: Profiles
+
+    private func reloadProfiles() {
+        let names = ProfileStore.names()
+        profiles.removeAllItems()
+        if names.isEmpty {
+            profiles.addItem(withTitle: "No profile imported")
+            profiles.isEnabled = false
+        } else {
+            profiles.addItems(withTitles: names)
+            if let selectedName { profiles.selectItem(withTitle: selectedName) }
+            profiles.isEnabled = !busy
+        }
+    }
+
+    /// Shows a profile's domains and check results in the window.
+    private func selectProfile(_ name: String?) {
+        selectedName = name
+        if let name {
+            ProfileStore.selected = name
+            profiles.selectItem(withTitle: name)
+            editor.string = Settings.load(name).domains.joined(separator: "\n")
+            domainsLabel.stringValue = "Domains for \(name)"
+        } else {
+            editor.string = ""
+            domainsLabel.stringValue = "Domains"
+        }
+        editor.isEditable = name != nil && !busy
+        serversButton.isEnabled = name != nil && !busy
+        showResults()
+        showOverlaps()
+        showTunnelStates()
+        updateCheckButton()
+    }
+
+    /// Saves the editor's domains for the selected profile and starts or stops its tunnel to match.
+    /// Returns false, after showing why, when the list is invalid.
+    @discardableResult
+    private func applyEditor() -> Bool {
+        do {
+            try saveDomains(parseDomains(editor.string, allowEmpty: true))
+            return true
+        } catch {
+            resultsText = error.localizedDescription
+            return false
+        }
+    }
+
+    private func saveDomains(_ domains: [String]) throws {
+        guard let name = selectedName else { return }
+        var settings = Settings.load(name)
+        guard settings.domains != domains else { return }
+        settings.domains = domains
+        try Settings.save(settings, name)
+        // Server results are kept per domain list, so the old check no longer applies.
+        run(name).checkFinished = false
+        if !quitting { startActiveTunnels() }
+    }
+
+    /// Starts the tunnels of profiles that have domains and stops those of profiles that have none.
+    private func startActiveTunnels() {
+        for name in ProfileStore.names() {
+            let run = self.run(name)
+            switch (run.isActive, run.tunnel.state) {
+            case (true, .idle):
+                run.tunnel.start()
+            case (false, .starting), (false, .ready), (false, .failed):
+                run.tunnel.stop {}
+                run.checking = false
+                run.checkFinished = false
+                run.exit = nil
+                run.results = ""
+            default:
+                break
+            }
+        }
+        showResults()
+        showTunnelStates()
+        updateLaunchEnabled()
+    }
+
+    /// One line per profile: its tunnel, port, server and exit.
+    private func showTunnelStates() {
+        guard !quitting else { return }
+        let names = ProfileStore.names()
+        guard !names.isEmpty else {
+            tunnelStatus.attributedStringValue = NSAttributedString(
+                string: "Import an OpenVPN profile (.ovpn or .zip) to create a tunnel.",
+                attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 12)])
+            return
+        }
+        let text = NSMutableAttributedString()
+        for (index, name) in names.enumerated() {
+            let run = self.run(name)
+            let port = run.settings.port
+            let line: String
+            let color: NSColor
+            if !run.isActive {
+                line = "○ \(name): off, no domains"
+                color = .tertiaryLabelColor
+            } else {
+                switch run.tunnel.state {
+                case .idle:
+                    line = "○ \(name): stopped"
+                    color = .secondaryLabelColor
+                case .starting:
+                    line = "◌ \(name): \(run.serverTesting ? "testing servers" : "starting") on port \(port)…"
+                    color = .secondaryLabelColor
+                case .ready:
+                    var parts = ["● \(name): ready on port \(port)"]
+                    if let server = Pool.load(name).current { parts.append("server \(server)") }
+                    parts.append("exit " + (run.exit ?? "…"))
+                    if let checked = run.lastChecked { parts.append("checked \(timeFormat.string(from: checked))") }
+                    line = parts.joined(separator: " · ")
+                    color = run.checkFinished && !run.results.contains("✗") ? .systemGreen
+                        : run.results.contains("✗") && !run.checking ? .systemOrange : .secondaryLabelColor
+                case .failed(let message):
+                    line = "✗ \(name): \(message)"
+                    color = .systemRed
+                }
+            }
+            let weight: NSFont.Weight = name == selectedName ? .semibold : .regular
+            text.append(NSAttributedString(string: (index == 0 ? "" : "\n") + line,
+                                           attributes: [.foregroundColor: color, .font: NSFont.systemFont(ofSize: 12, weight: weight)]))
+        }
+        tunnelStatus.attributedStringValue = text
+    }
+
+    private func showResults() {
+        guard let run = selectedRun else {
+            resultsText = ""
+            return
+        }
+        resultsText = run.isActive || !run.results.isEmpty ? run.results
+            : "This profile is off. Add domains above and click Check Domains to start its tunnel."
+    }
+
+    private func show(_ run: ProfileRun, _ lines: [String]) {
+        run.results = lines.joined(separator: "\n")
+        if run.name == selectedName { resultsText = run.results }
+        showTunnelStates()
+    }
+
+    /// Warns about domains that another profile lists too. The first profile in the list carries them.
+    private func showOverlaps() {
+        guard let name = selectedName, let domains = try? parseDomains(editor.string, allowEmpty: true) else {
+            overlapNote.isHidden = true
+            return
+        }
+        let all = Settings.all().map { $0.name == name ? ($0.name, ProfileSettings(domains: domains, port: $0.settings.port)) : $0 }
+        let mine = overlaps(all).filter { $0.profiles.contains(name) }
+        guard !mine.isEmpty else {
+            overlapNote.isHidden = true
+            return
+        }
+        var lines = mine.prefix(4).map { overlap -> String in
+            let others = overlap.profiles.filter { $0 != name }.map { "“\($0)”" }.joined(separator: ", ")
+            let owner = overlap.profiles[0] == name ? "this profile" : "“\(overlap.profiles[0])”"
+            return "⚠ \(overlap.domain) is also in \(others). It goes through \(owner), which comes first."
+        }
+        if mine.count > 4 { lines.append("⚠ \(mine.count - 4) more domains are in other profiles too.") }
+        overlapNote.stringValue = lines.joined(separator: "\n")
+        overlapNote.isHidden = false
+    }
+
+    @objc private func profileChanged() {
+        guard let name = profiles.titleOfSelectedItem, ProfileStore.names().contains(name), name != selectedName else { return }
+        guard applyEditor() else {
+            if let selectedName { profiles.selectItem(withTitle: selectedName) }
+            return
+        }
+        selectProfile(name)
+    }
+
+    @objc private func chooseProfileFile() {
+        guard !busy, applyEditor() else { return }
+        let panel = NSOpenPanel()
+        panel.message = "Choose an OpenVPN profile (.ovpn), or a .zip that contains one with its certificate files."
+        panel.allowedContentTypes = ["ovpn", "conf", "zip"].compactMap { UTType(filenameExtension: $0) }
+        panel.allowsMultipleSelection = false
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            DispatchQueue.main.async { self.prepareImport(from: url) }
+        }
+    }
+
+    private func prepareImport(from url: URL) {
+        do {
+            let source = try ProfileSource(url: url)
+            askForImportDetails(source: source)
+        } catch {
+            showError("The profile can’t be imported", error)
+        }
+    }
+
+    private func askForImportDetails(source: ProfileSource) {
+        let alert = NSAlert()
+        alert.messageText = "Import OpenVPN profile"
+        alert.informativeText = "SiteHop keeps the profile and credentials in your Library folder, readable only by you. Each profile gets its own tunnel and domain list."
+        alert.addButton(withTitle: "Import")
+        alert.addButton(withTitle: "Cancel")
+
+        let choice = NSPopUpButton()
+        source.profiles.forEach { choice.addItem(withTitle: source.label(for: $0)) }
+        let name = NSTextField(string: source.suggestedName(for: source.profiles[0]))
+        let user = NSTextField(string: "")
+        let password = NSSecureTextField(string: "")
+        user.placeholderString = "If the profile needs one"
+        password.placeholderString = "If the profile needs one"
+        user.contentType = .username
+        password.contentType = .password
+        let chooser = ImportChoice(source: source, name: name)
+        choice.target = chooser
+        choice.action = #selector(ImportChoice.changed(_:))
+
+        var rows: [[NSView]] = []
+        if source.profiles.count > 1 { rows.append([NSTextField(labelWithString: "Profile in zip"), choice]) }
+        rows += [[NSTextField(labelWithString: "Name"), name],
+                 [NSTextField(labelWithString: "Username"), user],
+                 [NSTextField(labelWithString: "Password"), password]]
+        let grid = NSGridView(views: rows)
+        grid.rowSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        for field in [name, user, password, choice] as [NSView] {
+            field.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        }
+        grid.frame = NSRect(origin: .zero, size: grid.fittingSize)
+        alert.accessoryView = grid
+        alert.window.initialFirstResponder = user
+
+        alert.beginSheetModal(for: window) { [weak self] response in
+            withExtendedLifetime(chooser) {}
+            guard response == .alertFirstButtonReturn, let self else { return }
+            let profileURL = source.profiles[max(0, choice.indexOfSelectedItem)]
+            let request = (name: name.stringValue.trimmingCharacters(in: .whitespaces),
+                           user: user.stringValue, password: password.stringValue)
+            DispatchQueue.main.async { self.finishImport(source: source, profile: profileURL, request: request) }
+        }
+    }
+
+    private func finishImport(source: ProfileSource, profile url: URL,
+                              request: (name: String, user: String, password: String), replace: Bool = false) {
+        do {
+            let converted = try convertProfile(at: url, within: source.root)
+            let name = ProfileStore.cleanName(request.name)
+            if !replace && ProfileStore.names().contains(name) {
+                let alert = NSAlert()
+                alert.messageText = "Replace “\(name)”?"
+                alert.informativeText = "A profile with this name exists. Importing replaces its configuration and credentials, and keeps its domains."
+                alert.addButton(withTitle: "Replace")
+                alert.addButton(withTitle: "Cancel")
+                alert.beginSheetModal(for: window) { [weak self] response in
+                    guard response == .alertFirstButtonReturn else { return }
+                    DispatchQueue.main.async { self?.finishImport(source: source, profile: url, request: request, replace: true) }
+                }
+                return
+            }
+            try ProfileStore.save(converted, as: name, user: request.user, password: request.password)
+            Settings.ensure()
+            reloadProfiles()
+            selectProfile(name)
+            // A replaced profile's tunnel restarts with the new configuration.
+            let run = self.run(name)
+            if run.isActive, !run.tunnel.isIdle { run.tunnel.start() }
+            startActiveTunnels()
+            if !run.isActive { window.makeFirstResponder(editor) }
+        } catch {
+            showError("The profile can’t be imported", error)
+        }
+    }
+
+    private func showError(_ title: String, _ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.beginSheetModal(for: window)
+    }
+
+    // MARK: Domain check
+
+    @objc private func checkDomainsClicked() {
+        guard applyEditor(), let run = selectedRun else { return }
+        guard run.isActive else { showResults(); return }
+        runDomainCheck(run)
+    }
+
+    /// Confirms a profile's tunnel and domains work before the browser is involved. When a domain fails and
+    /// switching is allowed, tries the profile's other ticked servers and shows each step, then checks again.
+    /// A `watch` check keeps the shown results until it ends, and doesn't switch when the failing sites
+    /// don't answer over the normal route either, because then the site is down rather than the server.
+    private func runDomainCheck(_ run: ProfileRun, allowSwitch: Bool = true, note: String? = nil, watch: Bool = false) {
+        guard !run.checking || note != nil, run.isActive else { return }
+        let domains = run.settings.domains
+        setChecking(run, true)
+        let header = note.map { [$0] } ?? []
+        if !watch { show(run, header + ["Waiting for the tunnel…"]) }
+        run.tunnel.whenReady { [weak self, weak run] failure in
+            guard let self, let run else { return }
+            if let failure {
+                self.setChecking(run, false)
+                self.show(run, header + ["Can’t check domains: \(failure)"])
+                return
+            }
+            if !watch {
+                self.show(run, header + ["Checking \(domains.count) domain\(domains.count == 1 ? "" : "s") through the tunnel…"])
+            }
+            checkDomains(domains, port: run.settings.port) { report in
+                DispatchQueue.main.async {
+                    run.lastChecked = Date()
+                    self.refreshExit(run)
+                    self.recordCheck(run, domains: domains, failed: report.failed)
+                    let stamp = watch ? ["Checked again at \(self.timeFormat.string(from: Date()))."] : []
+                    var shown = header + stamp + [report.summary] + report.lines
+                    let serverFailures = watch ? report.failed.filter { !report.downEverywhere.contains($0) } : report.failed
+                    guard !serverFailures.isEmpty, allowSwitch else {
+                        if !report.failed.isEmpty, serverFailures.isEmpty {
+                            shown.append("⚠ These sites don’t answer over your normal route either, so they may be down. The server stays.")
+                        }
+                        self.setChecking(run, false)
+                        self.show(run, shown)
+                        return
+                    }
+                    self.switchServer(run, domains: domains, failed: report.failed, shown: shown)
+                }
+            }
+        }
+    }
+
+    private func refreshExit(_ run: ProfileRun) {
+        let port = run.settings.port
+        fetchExit(port: port) { [weak self, weak run] exit in
+            DispatchQueue.main.async {
+                guard let self, let run, run.tunnel.isReady else { return }
+                run.exit = exit ?? "unknown"
+                self.showTunnelStates()
+            }
+        }
+    }
+
+    /// Stores the window's check as the current server's result.
+    private func recordCheck(_ run: ProfileRun, domains: [String], failed: [String]) {
+        try? Pool.update(run.name) { pool in
+            guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
+            pool.servers[index].checkedAt = Date()
+            pool.servers[index].checkedDomains = domains
+            pool.servers[index].failedDomains = failed
+            pool.servers[index].error = nil
+        }
+        serversSheet?.reload()
+    }
+
+    private func switchServer(_ run: ProfileRun, domains: [String], failed: [String], shown: [String]) {
+        let pool = Pool.load(run.name)
+        let from = pool.current ?? "the current server"
+        let candidates = Pool.alternatives(pool, domains: domains)
+        let reason = "\(failed.joined(separator: ", ")) \(failed.count == 1 ? "fails" : "fail") on server \(from)."
+        guard !candidates.isEmpty else {
+            setChecking(run, false)
+            show(run, shown + ["No other ticked server to try. Open Servers… to test or tick more."])
+            return
+        }
+        var log = ["✗ \(reason) Switching servers…"]
+        show(run, log)
+        run.serverTesting = true
+        showTunnelStates()
+        run.tunnel.testServers(candidates.map(\.address), domains: domains, stopAtFirstPass: true, tickReachable: false,
+                               progress: { [weak self, weak run] index, address, result in
+            guard let self, let run else { return }
+            if let result {
+                let failedHere = result.error.map { _ in "tunnel didn’t start" }
+                    ?? (result.failedDomains.isEmpty ? nil : result.failedDomains.joined(separator: ", ") + " failed")
+                log[log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): every domain loads"
+            } else {
+                log.append("Trying server \(address) (\(index + 1) of \(candidates.count))…")
+            }
+            self.show(run, log)
+            self.serversSheet?.reload()
+        }, completion: { [weak self, weak run] passed, failure in
+            guard let self, let run else { return }
+            run.serverTesting = false
+            self.showTunnelStates()
+            self.serversSheet?.reload()
+            let current = Pool.load(run.name).current ?? "?"
+            let note: String
+            if let failure {
+                note = "✗ \(reason) No ticked server worked, and the tunnel didn’t restart: \(failure)"
+            } else if let passed {
+                note = "Switched from server \(from) to \(passed.address) because \(reason.prefix(1).lowercased() + reason.dropFirst())"
+            } else {
+                note = "✗ \(reason) No other ticked server loads every domain; using \(current)."
+            }
+            self.runDomainCheck(run, allowSwitch: false, note: note)
+        })
+    }
+
+    private func setChecking(_ run: ProfileRun, _ value: Bool) {
+        run.checking = value
+        // Switching servers ends with a second check, so the first one isn't the finished one.
+        if !value && !run.serverTesting { run.checkFinished = true }
+        updateCheckButton()
+        if let sheet = serversSheet { sheet.setTesting(self.run(sheet.profile).checking) }
+        updateLaunchEnabled()
+        showTunnelStates()
+    }
+
+    private func updateCheckButton() {
+        checkButton.isEnabled = selectedName != nil && selectedRun?.checking != true
+    }
+
+    /// Launch waits until every running tunnel has finished its domain check, so the browser starts on checked tunnels.
+    private func updateLaunchEnabled() {
+        let active = activeRuns
+        launch.isEnabled = !busy && selectedBrowser != nil && !active.isEmpty
+            && active.allSatisfy { !$0.checking && $0.checkFinished }
+        launch.toolTip = launch.isEnabled ? nil
+            : active.isEmpty ? "Add domains to a profile first." : "Available once every domain check has finished."
+    }
+
+    /// Checks every running tunnel again, and restarts a failed one. Runs every `watchInterval`.
+    private func watch() {
+        guard !busy, !quitting else { return }
+        for run in activeRuns where !run.checking && !run.serverTesting {
+            switch run.tunnel.state {
+            case .ready: runDomainCheck(run, watch: true)
+            case .failed: run.tunnel.start()
+            default: break
+            }
+        }
+    }
+
+    // MARK: Servers
+
+    @objc private func showServers() {
+        guard let profile = selectedName else {
+            showError("No VPN profile", SetupError("Import an OpenVPN profile first."))
+            return
+        }
+        let sheet = ServersSheet(profile: profile, launcher: self)
+        serversSheet = sheet
+        window.beginSheet(sheet.panel) { [weak self] _ in self?.serversSheet = nil }
+        sheet.reload()
+        sheet.setTesting(run(profile).checking)
+        DispatchQueue.global().async {
+            _ = try? Pool.refresh(profile)
+            DispatchQueue.main.async { sheet.reload() }
+        }
+    }
+
+    /// Tests every server of the profile, ticks those that load every domain, and settles on one of them.
+    func testAllServers(profile: String, progress: @escaping (String) -> Void,
+                                    completion: @escaping (String) -> Void) {
+        if profile == selectedName, !applyEditor() { return }
+        let run = self.run(profile)
+        guard !run.checking else { return }
+        let domains = run.settings.domains
+        guard !domains.isEmpty else { completion("Add domains to this profile first."); return }
+        let addresses = Pool.load(profile).servers.map(\.address)
+        guard !addresses.isEmpty else { completion("The server list is empty."); return }
+        run.serverTesting = true
+        setChecking(run, true)
+        show(run, ["Testing \(addresses.count) servers…"])
+        run.tunnel.testServers(addresses, domains: domains, stopAtFirstPass: false, tickReachable: true,
+                               progress: { [weak self, weak run] index, address, result in
+            let text = result == nil ? "Testing server \(index + 1) of \(addresses.count): \(address)…"
+                                     : "Tested server \(index + 1) of \(addresses.count): \(address)"
+            if let self, let run { self.show(run, [text]) }
+            progress(text)
+        }, completion: { [weak self, weak run] _, failure in
+            guard let self, let run else { return }
+            run.serverTesting = false
+            self.setChecking(run, false)
+            let pool = Pool.load(profile)
+            let passing = pool.servers.filter { $0.reachable(for: domains) == true }.count
+            let summary: String
+            if let failure {
+                summary = "Testing finished, but the tunnel didn’t restart: \(failure)"
+            } else if passing == 0 {
+                summary = "No server loads every domain, so the ticks are unchanged."
+            } else {
+                summary = "\(passing) of \(addresses.count) servers load every domain and are ticked. The tunnel uses \(pool.current ?? "?")."
+            }
+            completion(summary)
+            self.runDomainCheck(run, allowSwitch: false, note: summary)
+        })
+    }
+
+    /// Restarts the tunnel after the ticks changed, if its server is no longer ticked.
+    func serversChanged(profile: String) {
+        let run = self.run(profile)
+        guard run.isActive else { return }
+        let pool = Pool.load(profile)
+        if pool.servers.first(where: { $0.address == pool.current })?.enabled != true { run.tunnel.start() }
+    }
+
+    // MARK: Browser
+
+    private var selectedBrowser: Browser? {
+        browsers.indices.contains(browserPopup.indexOfSelectedItem) ? browsers[browserPopup.indexOfSelectedItem] : nil
+    }
+
+    private var selectedMode: BrowserMode { BrowserMode.allCases[max(0, modePopup.indexOfSelectedItem)] }
+
+    @objc private func browserChanged() {
+        if let browser = selectedBrowser { UserDefaults.standard.set(browser.id, forKey: browserKey) }
+        updateBrowserTexts()
+    }
+
+    @objc private func modeChanged() {
+        UserDefaults.standard.set(selectedMode.rawValue, forKey: browserModeKey)
+        updateBrowserTexts()
+    }
+
+    private func updateBrowserTexts() {
+        let mode = modePopup.numberOfItems == 0 ? BrowserMode.saved : selectedMode
+        modePopup.removeAllItems()
+        guard let browser = selectedBrowser else {
+            modePopup.isEnabled = false
+            note.stringValue = "Install a Chromium-based browser, such as Google Chrome, Microsoft Edge, Brave or Vivaldi."
+            launch.title = "Launch Browser"
+            updateLaunchEnabled()
+            return
+        }
+        BrowserMode.allCases.forEach { modePopup.addItem(withTitle: $0.title(browser)) }
+        modePopup.selectItem(at: BrowserMode.allCases.firstIndex(of: mode) ?? 0)
+        modePopup.isEnabled = !busy
+        switch mode {
+        case .usual:
+            note.stringValue = "Launching quits \(browser.name) and reopens it with your tabs, logins and the rules. Turn off any other proxy extension there. Keep the launcher running while you browse; quitting it stops the tunnels."
+        case .separate:
+            note.stringValue = "The SiteHop \(browser.name) runs next to your usual one with its own logins, bookmarks and extensions. Sign in to these sites there once and it stays signed in. Keep the launcher running while you browse; quitting it stops the tunnels."
+        }
+        let running = observedApp?.isTerminated == false && observedBrowser == browser && observedMode == mode
+            || (mode == .usual && !browser.runningUsual().isEmpty)
+        launch.title = (running ? "Relaunch " : "Launch ") + browser.name
+        updateLaunchEnabled()
+    }
+
+    @objc private func browserExited(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              browsers.contains(where: { $0.id == app.bundleIdentifier }) else { return }
+        defer { updateBrowserTexts() }
+        guard let observed = observedApp, app.processIdentifier == observed.processIdentifier else { return }
+        let name = observedBrowser?.name ?? "The browser"
+        observedApp = nil
+        observedBrowser = nil
+        observedMode = nil
+        if !busy {
+            pacServer = nil
+            status.stringValue = "\(name) closed."
+        }
+    }
+
+    /// Asks each app to quit and calls `next` once all have, or reports that they didn't.
+    private func quit(_ apps: [NSRunningApplication], then next: @escaping () -> Void) {
+        let pending = apps.filter { !$0.isTerminated }
+        pending.forEach { $0.terminate() }
+        let deadline = Date().addingTimeInterval(20)
+        func poll() {
+            if pending.allSatisfy(\.isTerminated) { next(); return }
+            guard Date() < deadline else {
+                finish("The browser didn’t quit. Close its windows, or quit it with ⌘Q, and try again.")
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: poll)
+        }
+        poll()
+    }
+
+    private func setBusy(_ value: Bool) {
+        busy = value
+        updateLaunchEnabled()
+        editor.isEditable = !value && selectedName != nil
+        importButton.isEnabled = !value
+        browserPopup.isEnabled = !value && !browsers.isEmpty
+        modePopup.isEnabled = !value && selectedBrowser != nil
+        serversButton.isEnabled = !value && selectedName != nil
+        profiles.isEnabled = !value && !ProfileStore.names().isEmpty
+    }
+
+    /// Calls back once every tunnel is ready, or with the first failure.
+    private func whenAllReady(_ runs: [ProfileRun], completion: @escaping (String?) -> Void) {
+        var remaining = runs.count
+        var failure: String?
+        for run in runs {
+            run.tunnel.whenReady { error in
+                if let error, failure == nil { failure = "\(run.name): \(error)" }
+                remaining -= 1
+                if remaining == 0 { completion(failure) }
+            }
+        }
+    }
+
+    @objc private func beginLaunch() {
+        guard !busy, let browser = selectedBrowser else { return }
+        do {
+            guard applyEditor() else { return }
+            let active = Settings.active()
+            guard !active.isEmpty else { throw SetupError("Add domains to at least one profile.") }
+            let script = try makePAC(routes: routes(active))
+            guard let app = browser.url else { throw SetupError("\(browser.name) is unavailable.") }
+            let mode = selectedMode
+            setBusy(true)
+            status.stringValue = "Waiting for the tunnels…"
+            whenAllReady(active.map { run($0.name) }) { [weak self] failure in
+                guard let self else { return }
+                if let failure { self.finish(failure); return }
+                // Browsers apply proxy arguments only at startup, so the instance for this mode must quit first.
+                // A browser started earlier from here quits too: its rules end with this launch.
+                var toQuit = mode == .usual ? browser.runningUsual() : [browser.runningSeparate()].compactMap { $0 }
+                if let observed = self.observedApp, !observed.isTerminated,
+                   !toQuit.contains(where: { $0.processIdentifier == observed.processIdentifier }) {
+                    toQuit.append(observed)
+                }
+                guard !toQuit.isEmpty else {
+                    self.openBrowser(browser, at: app, mode: mode, script: script)
+                    return
+                }
+                self.status.stringValue = "Quitting \(browser.name)…"
+                self.quit(toQuit) {
+                    self.openBrowser(browser, at: app, mode: mode, script: script)
+                }
+            }
+        } catch {
+            finish(error.localizedDescription)
+        }
+    }
+
+    /// Serves the PAC, then launches the browser with it.
+    private func openBrowser(_ browser: Browser, at app: URL, mode: BrowserMode, script: String) {
+        pacServer = nil
+        do {
+            rulesFetched = false
+            let server = try PACServer(script: script) { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.rulesFetched = true
+                    if self.observedApp != nil { self.status.stringValue = "\(browser.name) loaded the proxy rules." }
+                }
+            }
+            pacServer = server
+            server.start { [weak self] result in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    switch result {
+                    case .success(let address): self.launchBrowser(browser, at: app, mode: mode, pacURL: address)
+                    case .failure(let error): self.finish(error.localizedDescription)
+                    }
+                }
+            }
+        } catch {
+            finish(error.localizedDescription)
+        }
+    }
+
+    private func launchBrowser(_ browser: Browser, at app: URL, mode: BrowserMode, pacURL: String) {
+        if mode == .usual && !browser.runningUsual().isEmpty {
+            pacServer = nil
+            finish("\(browser.name) opened again before the rules were ready. Click Relaunch.")
+            return
+        }
+        if mode == .separate {
+            do {
+                try FileManager.default.createDirectory(at: browser.dataDirectory, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+            } catch {
+                pacServer = nil
+                finish(error.localizedDescription)
+                return
+            }
+        }
+        let options = NSWorkspace.OpenConfiguration()
+        // A new instance is needed beside the usual one; for the usual profile the browser has just quit.
+        options.createsNewApplicationInstance = mode == .separate
+        options.arguments = browser.arguments(mode: mode, pacURL: pacURL)
+        NSWorkspace.shared.openApplication(at: app, configuration: options) { [self] opened, error in
+            DispatchQueue.main.async { [self] in
+                self.observedApp = opened
+                self.observedBrowser = opened == nil ? nil : browser
+                self.observedMode = opened == nil ? nil : mode
+                self.updateBrowserTexts()
+                if let error {
+                    self.pacServer = nil
+                    self.finish(error.localizedDescription)
+                    return
+                }
+                self.finish(self.rulesFetched ? "\(browser.name) loaded the proxy rules." : "Waiting for \(browser.name) to load the rules…")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                    guard let self, self.observedApp?.isTerminated == false, !self.rulesFetched, self.pacServer != nil else { return }
+                    self.status.stringValue = mode == .usual
+                        ? "\(browser.name) hasn’t loaded the rules. Check for another proxy extension."
+                        : "\(browser.name) hasn’t loaded the rules. Relaunch it from here."
+                }
+            }
+        }
+    }
+
+    private func finish(_ message: String) {
+        setBusy(false)
+        status.stringValue = message
+    }
+}

@@ -1,0 +1,60 @@
+// Shared helpers for the end-to-end tests, which run the built app through its command-line options. Each workspace has its own data folder, so tests never touch
+// ~/Library/Application Support/SiteHop. No Docker or network needed.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const minimumNode = 24;
+if (Number(process.versions.node.split('.')[0]) < minimumNode) {
+  throw new Error(`The tests need Node.js ${minimumNode} or later; this is ${process.version}.`);
+}
+
+/** The app's executable: SITEHOP_BIN, or the one build.sh writes. */
+const executable = process.env.SITEHOP_BIN
+  || path.join(import.meta.dirname, '..', '..', 'bin', 'SiteHop.app', 'Contents', 'MacOS', 'SiteHop');
+
+/** A throwaway folder with a data folder inside, and a runner that points the app at it. */
+function workspace(t) {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'sitehop-test-'));
+  const data = path.join(work, 'data');
+  const env = { ...process.env, SITEHOP_DATA_DIR: data };
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  return {
+    work,
+    data,
+    run: (args, input = '') => spawnSync(executable, args, { input, encoding: 'utf8', env }),
+  };
+}
+
+function write(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+function zip(folder, file) {
+  const result = spawnSync('/usr/bin/ditto', ['-c', '-k', folder, file]);
+  assert.equal(result.status, 0, String(result.stderr));
+}
+
+/** The permission bits of a file or folder, such as "600". */
+const mode = (file) => (fs.statSync(file).mode & 0o777).toString(8);
+
+/** Evaluates PAC text and returns a function from a host name to the PAC's answer. */
+function pacRouter(text) {
+  const sandbox = vm.createContext({});
+  vm.runInContext(text, sandbox);
+  return (host) => sandbox.FindProxyForURL(`https://${host}/`, host);
+}
+
+/** A profile with certificate files next to it, Windows line endings and an inline block. */
+const sampleProfile = [
+  'client', 'remote vpn.example.net 443', 'proto tcp', 'auth-user-pass /etc/secret.txt',
+  'ca ca.crt', 'cert "certs/client one.crt"', 'key client.key', 'tls-auth ta.key 1',
+  '<tls-crypt>', 'inline-secret', '</tls-crypt>', '',
+].join('\r\n');
+const sampleFiles = ['ca.crt', 'certs/client one.crt', 'client.key', 'ta.key'];
+
+export { executable, workspace, write, zip, mode, pacRouter, sampleProfile, sampleFiles };
