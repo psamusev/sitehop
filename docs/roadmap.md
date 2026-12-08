@@ -13,6 +13,7 @@ Version 1.0.0 is the first public release: the repository becomes public and the
 | [#3](https://github.com/psamusev/sitehop/issues/3) Keep credentials out of backups | Exclude credential files from Time Machine. They are `0600` files like `~/.ssh` keys, so the Keychain isn't needed |
 | [#4](https://github.com/psamusev/sitehop/issues/4) Menu bar app | Run in the menu bar like most VPN apps, with no Dock icon, a status icon, quick actions and Open at Login |
 | [#5](https://github.com/psamusev/sitehop/issues/5) Automatic builds and releases | GitHub Actions: tests on every push, and a release build for every version tag |
+| [#13](https://github.com/psamusev/sitehop/issues/13) Walk through the documentation | Read every page as a new user and a new contributor: correct, concise, easy to navigate, relevant to its reader |
 | [#6](https://github.com/psamusev/sitehop/issues/6) Test the app by hand | Go through the whole app on a clean Mac account, other browsers and other Docker engines |
 | [#7](https://github.com/psamusev/sitehop/issues/7) Release version 1.0.0 | The last step: set the version, tag `v1.0.0`, publish |
 
