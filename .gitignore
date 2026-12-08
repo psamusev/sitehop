@@ -14,3 +14,11 @@ openvpn_password
 # Swift package build folder (editor indexing, swift build)
 .build/
 .swiftpm/
+
+# VS Code: share the project's tasks, debug configurations, settings and recommended extensions;
+# keep anything else an editor writes here local.
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
