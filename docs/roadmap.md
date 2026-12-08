@@ -12,6 +12,7 @@ Version 1.0.0 is the first public release: the repository becomes public and the
 | [#2](https://github.com/psamusev/sitehop/issues/2) Delete a profile | Remove an imported profile from the window or the command line. SiteHop doesn't edit profiles: to change credentials, import the profile again |
 | [#3](https://github.com/psamusev/sitehop/issues/3) Keep credentials out of backups | Exclude credential files from Time Machine. They are `0600` files like `~/.ssh` keys, so the Keychain isn't needed |
 | [#4](https://github.com/psamusev/sitehop/issues/4) Menu bar app | Run in the menu bar like most VPN apps, with no Dock icon, a status icon, quick actions and Open at Login |
+| [#15](https://github.com/psamusev/sitehop/issues/15) Check for Docker up front | At startup and when the app comes to the front, check for the `docker` command and Compose; if missing, show how to fix it and block only what needs Docker |
 | [#5](https://github.com/psamusev/sitehop/issues/5) Automatic builds and releases | GitHub Actions: tests on every push, and a release build for every version tag |
 | [#13](https://github.com/psamusev/sitehop/issues/13) Walk through the documentation | Read every page as a new user and a new contributor: correct, concise, easy to navigate, relevant to its reader |
 | [#6](https://github.com/psamusev/sitehop/issues/6) Test the app by hand | Go through the whole app on a clean Mac account, other browsers and other Docker engines |
