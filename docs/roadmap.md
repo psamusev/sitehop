@@ -26,6 +26,7 @@ Version 1.0.0 is the first public release: the repository becomes public and the
 | [#10](https://github.com/psamusev/sitehop/issues/10) Test servers in parallel | Bring **Test All Servers** down to about a minute |
 | [#11](https://github.com/psamusev/sitehop/issues/11) WireGuard profiles, then running without Docker | WireGuard through Gluetun first, then a user-space WireGuard client with no Docker. OpenVPN keeps using Docker, because it has no maintained user-space client that serves a proxy |
 | [#12](https://github.com/psamusev/sitehop/issues/12) Swift package with unit tests | Separate modules and Swift Testing unit tests, next to the end-to-end tests |
+| [#14](https://github.com/psamusev/sitehop/issues/14) Route the current site through a profile in one click | From the menu bar, add the site in the browser's current tab to a profile and restart the browser to apply it |
 
 ## Out of scope
 
