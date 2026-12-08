@@ -40,21 +40,12 @@ No release has been published yet. Until then, build the app yourself as describ
 
 ## Contributing
 
-Besides the [Get started](#get-started) requirements, building needs the Xcode Command Line Tools (`xcode-select --install`), and the end-to-end tests need Node.js 24 or later. There are no other dependencies.
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test, the rules every change must follow, and how to send a pull request. In short:
 
 ```sh
 ./build.sh                       # build bin/SiteHop.app
-open bin/SiteHop.app             # run your build
 npm test                         # end-to-end tests (Node.js 24+); no Docker or VPN needed
-DEBUG=1 ./build.sh               # build with debug symbols
 ```
-
-The sources are in [src/SiteHop/](src/SiteHop/), one file per concern, and the end-to-end tests in [tests/e2e/](tests/e2e/). [Development](docs/development.md) describes the layout, the build options, the tests and the editor setup.
-
-Two rules for every change:
-
-- **Keep credentials out of the project.** Never add VPN profiles, credentials, private keys, signed media URLs or raw browser logs to the repository or the app bundle. SiteHop stores them in `~/Library/Application Support/SiteHop`.
-- **Keep the routing narrow.** Only listed domains and their subdomains may leave through a tunnel. Keep every local listener on loopback, and don't change the primary VPN, the browser's usual profile folder or the Mac's proxy settings.
 
 ## Documentation
 
@@ -68,3 +59,8 @@ Two rules for every change:
 | [Development](docs/development.md) | Tools, project layout, build options, tests, editor and debugger setup |
 | [Roadmap](docs/roadmap.md) | What the first public release needs, planned work after it, and what is out of scope |
 | [Handoff for code agents](docs/handoff.md) | Current state, what is verified, rules to keep |
+| [Changelog](CHANGELOG.md) | What changed in each release |
+
+## License
+
+SiteHop is released under the [MIT License](LICENSE).

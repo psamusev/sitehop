@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to SiteHop are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+The first public release will be 1.0.0. Until then, this section lists what it contains.
+
+### Added
+
+- Send chosen websites through a VPN tunnel and leave everything else on the normal connection, in any Chromium-based browser, using a proxy rules (PAC) file served on loopback.
+- Several VPN profiles at once, each with its own domain list, port and tunnel, and a warning when two profiles list the same domain.
+- Import OpenVPN profiles (`.ovpn`, or a provider's `.zip`) with their certificate files and credentials, run in a Gluetun container per profile.
+- Works with any Docker engine through the plain `docker` command: Docker Desktop, OrbStack, Colima, Rancher Desktop or a remote engine.
+- Domain checks through the tunnel and over the normal route, with automatic server switching when a site fails.
+- A server list per profile, with ticks, results and **Test All Servers**.
+- A re-check of every running tunnel every 10 minutes, and each tunnel's exit address and place.
+- Launch the browser with your usual profile (tabs restored) or a separate SiteHop profile with its own logins.
+- On quit, an offer to restart or quit the browser so it doesn't keep SiteHop's rules, and removal of every container and network.
+- Command-line tools for scripting and diagnosing tunnels.
+
+[Unreleased]: https://github.com/psamusev/sitehop/commits/main

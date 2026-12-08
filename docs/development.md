@@ -1,6 +1,6 @@
 # Development
 
-Building, testing and debugging SiteHop. The [README](../README.md#contributing) has the short version.
+Building, testing and debugging SiteHop. [CONTRIBUTING.md](../CONTRIBUTING.md) has the short version and the rules for every change.
 
 ## Tools
 
