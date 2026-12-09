@@ -18,10 +18,10 @@ Version 1.0.0 is the first public release: the repository becomes public and the
 | [#18](https://github.com/psamusev/sitehop/issues/18) Download the tunnel image up front and clean up leftover tunnels | A clear first start on a new Mac, and no containers left running after a crash or a deleted profile |
 | [#20](https://github.com/psamusev/sitehop/issues/20) Show when domain changes still need a check or a relaunch | Mark a changed list as not saved, not checked, or not yet in the running browser, and make the next step the default button |
 | [#19](https://github.com/psamusev/sitehop/issues/19) Check for updates | **Check for Updates…** against GitHub Releases, automatic checks opt-in; download stays manual |
-| [#5](https://github.com/psamusev/sitehop/issues/5) Automatic builds and releases | GitHub Actions: tests on every push, and a release build for every version tag |
+| [#5](https://github.com/psamusev/sitehop/issues/5) Automatic builds and releases | GitHub Actions: tests on every push, and a Release button that sets the version, tags it and publishes the release |
 | [#13](https://github.com/psamusev/sitehop/issues/13) Walk through the documentation | Read every page as a new user and a new contributor: correct, concise, easy to navigate, relevant to its reader |
 | [#6](https://github.com/psamusev/sitehop/issues/6) Test the app by hand | Go through the whole app on a clean Mac account, other browsers and other Docker engines |
-| [#7](https://github.com/psamusev/sitehop/issues/7) Release version 1.0.0 | The last step: set the version, tag `v1.0.0`, publish |
+| [#7](https://github.com/psamusev/sitehop/issues/7) Release version 1.0.0 | The last step: run the **Release** workflow for 1.0.0 |
 
 ## After the first release
 
