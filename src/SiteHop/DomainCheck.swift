@@ -1,11 +1,11 @@
 import Foundation
 
-/// How long each try of a domain check waits for a site to answer. VPN exits are sometimes slow to answer the first
-/// request, so a site that doesn't answer is tried again before it counts as failed.
-let domainCheckAttempts: [TimeInterval] = [20, 20]
-/// The same while testing servers, which tests one server after another: a short first try and a longer second one,
-/// so a site that never answers costs about 14 seconds per server instead of 40.
-let serverTestAttempts: [TimeInterval] = [4, 10]
+/// How long each try of a domain check waits for a site to answer. Each try waits longer than the one before, as
+/// Gluetun's own health checks do: a tunnel's first lookups are often slow, and a site that answers is fast either way.
+let domainCheckAttempts: [TimeInterval] = [10, 20]
+/// The same while testing servers, which tests one server after another: about 5 seconds, as tools that pick the
+/// fastest proxy use, and one longer try, so a site that never answers costs about 15 seconds per server.
+let serverTestAttempts: [TimeInterval] = [5, 10]
 
 /// A session through the proxy on `port`, or over the normal route when `port` is nil.
 func checkSession(port: Int?, timeout: TimeInterval = domainCheckAttempts.max() ?? 20) -> URLSession {
