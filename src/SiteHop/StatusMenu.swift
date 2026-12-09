@@ -79,6 +79,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         self.launcher = launcher
         super.init()
         let menu = NSMenu()
+        // Each item's isEnabled is set from the launcher's state; AppKit's auto-enabling would turn every item with an action on.
+        menu.autoenablesItems = false
         menu.delegate = self
         item.menu = menu
         refresh()
@@ -183,6 +185,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
             switchItem.submenu = submenu
         }
+        switchItem.isEnabled = !switchable.isEmpty
         menu.addItem(switchItem)
 
         let launch = NSMenuItem(title: launcher.statusLaunchTitle, action: #selector(launchBrowser), keyEquivalent: "")
