@@ -89,18 +89,43 @@ private final class DockerLocation: @unchecked Sendable {
     }
 }
 
-/// What stops tunnels from running, in words for the user, or nil when the docker command and its Compose plugin are
-/// fine. Doesn't ask whether the engine runs: SiteHop starts one only when a tunnel needs it.
-func dockerProblem() -> String? {
-    guard findDocker() != nil else { return dockerMissingMessage }
+enum DockerCheck {
+    case ok
+    /// The docker command or its Compose plugin is missing or too old; the text says which.
+    case problem(String)
+    /// The check itself failed, such as by running out of time. Neither blocks nor clears anything.
+    case unknown
+}
+
+private let passedCheck = NSLock()
+nonisolated(unsafe) private var passedAt: Date?
+
+/// Whether the docker command and its Compose plugin are fine. Doesn't ask whether the engine runs: SiteHop starts one
+/// only when a tunnel needs it. With `reuse`, a pass from the last minute counts, so starting many tunnels checks once.
+func dockerCheck(reuse: Bool = false) -> DockerCheck {
+    if reuse, passedCheck.withLock({ passedAt.map { Date().timeIntervalSince($0) < 60 } ?? false }) { return .ok }
+    guard findDocker() != nil else { return .problem(dockerMissingMessage) }
+    let result: DockerCheck
     do {
-        guard try dockerCommand(["compose", "version"], timeout: 15).status == 0 else { return composeMissingMessage }
-        let help = try dockerCommand(["compose", "up", "--help"], timeout: 15)
-        guard help.status == 0 else { return composeMissingMessage }
-        return help.output.contains("--wait-timeout") ? nil : composeOutdatedMessage
+        let version = try dockerCommand(["compose", "version"], timeout: 15)
+        if version.status != 0 {
+            result = .problem(composeMissingMessage)
+        } else {
+            let help = try dockerCommand(["compose", "up", "--help"], timeout: 15)
+            if help.status != 0 { result = .problem(composeMissingMessage) }
+            else { result = help.output.contains("--wait-timeout") ? .ok : .problem(composeOutdatedMessage) }
+        }
     } catch {
-        return error.localizedDescription
+        result = .unknown
     }
+    passedCheck.withLock { if case .ok = result { passedAt = Date() } else { passedAt = nil } }
+    return result
+}
+
+/// The problem to report, or nil when the check passes or couldn't be made.
+func dockerProblem(reuse: Bool = false) -> String? {
+    if case .problem(let text) = dockerCheck(reuse: reuse) { return text }
+    return nil
 }
 
 /// `timeoutMessage` replaces the default "did not respond" text when the command runs out of time.

@@ -62,6 +62,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     /// Why docker or Compose can't run tunnels; nil when they can. Launch and Test All Servers wait for it to clear.
     private(set) var dockerMissing: String?
     private var dockerChecking = false
+    private var dockerCheckQueued = false
     private let dockerBanner = NSStackView()
     private let dockerBannerText = NSTextField(wrappingLabelWithString: "")
     private var watchTimer: Timer?
@@ -266,16 +267,24 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
 
     /// Looks for docker and its Compose plugin off the main thread, and shows or hides the banner.
     @objc private func checkDocker() {
-        guard !dockerChecking else { return }
+        // A request during a check runs once more afterwards, so a result from before an install can't win.
+        guard !dockerChecking else { dockerCheckQueued = true; return }
         dockerChecking = true
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let problem = dockerProblem()
-            DispatchQueue.main.async { self?.dockerChecked(problem) }
+            let result = dockerCheck()
+            DispatchQueue.main.async { self?.dockerChecked(result) }
         }
     }
 
-    private func dockerChecked(_ problem: String?) {
+    private func dockerChecked(_ result: DockerCheck) {
         dockerChecking = false
+        if dockerCheckQueued { dockerCheckQueued = false; checkDocker(); return }
+        let problem: String?
+        switch result {
+        case .ok: problem = nil
+        case .problem(let text): problem = text
+        case .unknown: return   // The check couldn't be made; keep what the window shows.
+        }
         let recovered = dockerMissing != nil && problem == nil
         dockerMissing = problem
         dockerBannerText.stringValue = problem ?? ""
@@ -283,12 +292,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         updateLaunchEnabled()
         serversSheet?.setTesting(serversSheet.map { run($0.profile).checking } ?? false)
         // Tunnels that failed for want of docker start now.
-        if recovered {
-            for run in activeRuns {
-                switch run.tunnel.state {
-                case .idle, .failed: run.tunnel.start()
-                default: break
-                }
+        if recovered, !quitting, !busy {
+            for run in activeRuns where !run.checking && !run.serverTesting {
+                if case .failed = run.tunnel.state { run.tunnel.start() }
             }
         }
     }

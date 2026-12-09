@@ -78,7 +78,7 @@ func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool =
 func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?) throws {
     // A settings file from a newer SiteHop, or one that can't be read, has no port or domains we can trust.
     if let blocker = Settings.blocker(profile) { throw SetupError(blocker) }
-    if let problem = dockerProblem() { throw SetupError(problem) }
+    if let problem = dockerProblem(reuse: true) { throw SetupError(problem) }
     var (compose, environment) = try composeArguments(profile: profile)
     try waitForDockerEngine(openApp: openEngineApp)
     try ensureTunnelImage(compose: compose, environment: environment, progress: progress)
