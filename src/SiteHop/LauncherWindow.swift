@@ -23,6 +23,9 @@ final class ProfileRun {
     var lastChecked: Date?
     /// How many of the profile's domains failed in the last check or stored result; 0 when none, or not known yet.
     var failedCount = 0
+    /// Domains that no server tried in the last switch or test loads. A failure of only these doesn't start another
+    /// switch, which would try the same servers again; a pass, a new domain list or Test All Servers clears them.
+    var failsOnEveryServer: Set<String> = []
 
     init(name: String) {
         self.name = name
@@ -661,6 +664,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         // Results are kept per domain: removed domains lose theirs, the others still stand, and only new ones need a check.
         Pool.pruneResults(name, keeping: domains)
         let run = self.run(name)
+        run.failsOnEveryServer.formIntersection(domains)
         if !domains.isEmpty, !Pool.uncheckedDomains(name, domains).isEmpty {
             run.checkFinished = false
         }
@@ -1032,9 +1036,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                         : unchecked > 0 ? "\(unchecked) of \(domains.count) domains haven’t been checked yet."
                         : "All \(domains.count) domains load through the tunnel."
                     var shown = header + stamp + [summary] + lines
-                    let serverFailures = watch ? report.failed.filter { !report.downEverywhere.contains($0) } : report.failed
+                    run.failsOnEveryServer.subtract(targets.filter { !report.failed.contains($0) })
+                    let notDown = watch ? report.failed.filter { !report.downEverywhere.contains($0) } : report.failed
+                    let serverFailures = notDown.filter { !run.failsOnEveryServer.contains($0) }
                     guard !serverFailures.isEmpty, allowSwitch else {
-                        if !report.failed.isEmpty, serverFailures.isEmpty {
+                        if allowSwitch, !notDown.isEmpty, serverFailures.isEmpty {
+                            let names = notDown.joined(separator: ", ")
+                            shown.append("⚠ \(names) didn’t load on any server tried, so the server stays. "
+                                         + "Test All Servers… in Servers… tries every one.")
+                        } else if !report.failed.isEmpty, notDown.isEmpty {
                             shown.append("⚠ These sites don’t answer over your normal route either, so they may be down. The server stays.")
                         }
                         self.setChecking(run, false)
@@ -1086,7 +1096,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private func switchServer(_ run: ProfileRun, domains: [String], failed: [String], shown: [String]) {
         let pool = Pool.load(run.name)
         let from = pool.current ?? "the current server"
-        let candidates = Pool.alternatives(pool, domains: domains)
+        let candidates = Array(Pool.alternatives(pool, domains: domains).prefix(serversTriedPerSwitch))
+        // Each server takes a tunnel restart and a domain check, so a switch tries only the best few.
+        var failingEverywhere = Set(failed)
+        var triedWithResult = 0
         let reason = failed.isEmpty ? "you asked to switch away from server \(from)."
             : "\(failed.joined(separator: ", ")) \(failed.count == 1 ? "fails" : "fail") on server \(from)."
         guard !candidates.isEmpty else {
@@ -1106,6 +1119,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 let failedHere = result.error.map { _ in "tunnel didn’t start" }
                     ?? (result.failed(in: domains).isEmpty ? nil : result.failed(in: domains).joined(separator: ", ") + " failed")
                 log[log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): every domain loads"
+                if result.error == nil {
+                    triedWithResult += 1
+                    failingEverywhere.formIntersection(result.failed(in: domains))
+                }
             } else {
                 log.append("Trying server \(address) (\(index + 1) of \(candidates.count))…")
             }
@@ -1123,7 +1140,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             } else if let passed {
                 note = "Switched from server \(from) to \(passed.address) because \(reason.prefix(1).lowercased() + reason.dropFirst())"
             } else {
-                note = "\(lead)No other ticked server loads every domain; using \(current)."
+                note = "\(lead)None of the \(candidates.count) ticked server\(candidates.count == 1 ? "" : "s") tried loads every domain; "
+                    + "using \(current). Test All Servers… in Servers… tries every one."
+                if triedWithResult > 0 { run.failsOnEveryServer.formUnion(failingEverywhere) }
             }
             self.runDomainCheck(run, allowSwitch: false, note: note)
         })
@@ -1306,6 +1325,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             self.setChecking(run, false)
             let pool = Pool.load(profile)
             let passing = pool.servers.filter { $0.reachable(for: domains) == true }.count
+            let tested = pool.servers.filter { $0.error == nil && !$0.results.isEmpty }
+            run.failsOnEveryServer = tested.isEmpty ? []
+                : Set(domains.filter { domain in tested.allSatisfy { $0.results[domain]?.ok == false } })
             let summary: String
             if let failure {
                 summary = "Testing finished, but the tunnel didn’t restart: \(failure)"

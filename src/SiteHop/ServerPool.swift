@@ -42,6 +42,8 @@ struct DomainResult: Codable, Equatable {
 
 /// How long a stored result counts as recent: **Test All Servers** skips domains with a result younger than this.
 let recentResultLifetime: TimeInterval = 24 * 3600
+/// How many servers a switch tries, best first. Test All Servers tries every one.
+let serversTriedPerSwitch = 5
 
 /// One VPN server behind a profile's `remote` host name, with the user's tick and the last test results.
 struct PoolServer: Codable, Equatable {
