@@ -36,7 +36,7 @@ SiteHop keeps everything it stores in `~/Library/Application Support/SiteHop`, o
 
 | Path | Purpose |
 | --- | --- |
-| `~/Library/Application Support/SiteHop/profiles/<name>/` | One imported profile: `settings.json` (domains and port), `openvpn/profile.source.conf` and its certificate and key files, the generated `openvpn/profile.conf`, `servers.json` (server list, ticks, results), `openvpn_user` / `openvpn_password`, and `.tunnel.lock`. Folders are `0700` and files `0600` |
+| `~/Library/Application Support/SiteHop/profiles/<name>/` | One imported profile: `settings.json` (domains and port), `openvpn/profile.source.conf` and its certificate and key files, the generated `openvpn/profile.conf`, `servers.json` (server list, ticks, results), `openvpn_user` / `openvpn_password`, and `.tunnel.lock`. Folders are `0700` and files `0600`. `settings.json` and `servers.json` carry `"version": 1` and are written through a temporary file and a rename. A missing key reads as its default and an unknown key is ignored; a file that can't be read is moved to `<name>.unreadable-<date>` and the profile starts fresh; a file with a newer version is left alone and not used |
 | `~/Library/Application Support/SiteHop/Browsers/<bundle id>/` | Data folder of a browser's separate SiteHop profile, such as `Browsers/com.google.Chrome/`. The launcher finds a separate instance through the `SingletonLock` in its folder |
 
 Imported profiles and credentials stay out of this project and out of the app bundle.

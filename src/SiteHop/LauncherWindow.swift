@@ -227,6 +227,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             status.stringValue = "Ready"
         }
         updateBrowserTexts()
+        if let notice = Storage.takeUnseen().last { status.stringValue = notice }
+        Storage.listen { [weak self] message in DispatchQueue.main.async { self?.status.stringValue = message } }
         startActiveTunnels()
         watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
     }

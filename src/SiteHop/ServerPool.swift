@@ -55,6 +55,20 @@ struct PoolServer: Codable, Equatable {
         self.address = address
     }
 
+    /// Only the host and address are needed; every other key falls back to its default, and unknown keys are ignored.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        host = try container.decode(String.self, forKey: .host)
+        address = try container.decode(String.self, forKey: .address)
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        inDNS = try container.decodeIfPresent(Bool.self, forKey: .inDNS) ?? true
+        lastSeen = try container.decodeIfPresent(Date.self, forKey: .lastSeen)
+        checkedAt = try container.decodeIfPresent(Date.self, forKey: .checkedAt)
+        checkedDomains = try container.decodeIfPresent([String].self, forKey: .checkedDomains) ?? []
+        failedDomains = try container.decodeIfPresent([String].self, forKey: .failedDomains) ?? []
+        error = try container.decodeIfPresent(String.self, forKey: .error)
+    }
+
     /// Whether every domain loaded through this server, or nil when it wasn't tested with this list.
     func reachable(for domains: [String]) -> Bool? {
         guard checkedAt != nil, checkedDomains == domains else { return nil }
@@ -65,6 +79,23 @@ struct PoolServer: Codable, Equatable {
 struct ServerPool: Codable {
     var servers: [PoolServer] = []
     var current: String?
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey { case version, servers, current }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        servers = try container.decodeIfPresent([PoolServer].self, forKey: .servers) ?? []
+        current = try container.decodeIfPresent(String.self, forKey: .current)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(storedFormatVersion, forKey: .version)
+        try container.encode(servers, forKey: .servers)
+        try container.encodeIfPresent(current, forKey: .current)
+    }
 }
 
 /// How long a server the provider no longer lists stays in the list.
@@ -86,15 +117,13 @@ enum Pool {
     static func url(_ profile: String) -> URL { ProfileStore.directory(for: profile).appendingPathComponent("servers.json") }
 
     static func load(_ profile: String) -> ServerPool {
-        guard let data = try? Data(contentsOf: url(profile)),
-              let pool = try? decoder.decode(ServerPool.self, from: data) else { return ServerPool() }
-        return pool
+        if case .value(let pool) = Storage.read(ServerPool.self, at: url(profile), profile: profile, decoder: decoder) { return pool }
+        return ServerPool()
     }
 
     static func save(_ pool: ServerPool, _ profile: String) throws {
         let data = try encoder.encode(pool)
-        try? FileManager.default.removeItem(at: url(profile))
-        try ProfileStore.writePrivate(data, to: url(profile))
+        try Storage.write(data, to: url(profile), profile: profile)
     }
 
     static func update(_ profile: String, _ change: (inout ServerPool) -> Void) throws {
