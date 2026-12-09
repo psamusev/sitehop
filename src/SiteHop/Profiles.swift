@@ -268,6 +268,26 @@ enum ProfileStore {
         set { UserDefaults.standard.set(newValue, forKey: selectedProfileKey) }
     }
 
+    /// Deletes an imported profile: removes its tunnel project when the engine answers (best effort; the engine is
+    /// never started for this), then its folder with the credentials, domains and server list. Held under the
+    /// profile's tunnel lock so no other process starts its tunnel meanwhile. Blocking.
+    /// Returns a warning when the tunnel couldn't be removed; throws, leaving the profile, when the folder can't be.
+    static func delete(_ name: String) throws -> String? {
+        guard names().contains(name) else { throw SetupError("There is no profile “\(name)”.") }
+        return try TunnelLock.hold(name) {
+            var warning: String?
+            if dockerEngineAnswers() {
+                do { try removeTunnelProject(composeProject(name)) } catch { warning = error.localizedDescription }
+            }
+            do {
+                try FileManager.default.removeItem(at: directory(for: name))
+            } catch {
+                throw SetupError("The folder of “\(name)” couldn’t be removed: \(error.localizedDescription)")
+            }
+            return warning
+        }
+    }
+
     static func cleanName(_ text: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " ._-"))
         var name = String(text.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })

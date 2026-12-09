@@ -241,6 +241,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = NSMenu()
         appMenuItem.submenu?.addItem(withTitle: "Import OpenVPN Profile…", action: #selector(chooseProfileFile), keyEquivalent: "o")
+        appMenuItem.submenu?.addItem(withTitle: "Delete Profile…", action: #selector(deleteProfileClicked), keyEquivalent: "")
         appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Quit SiteHop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(appMenuItem)
@@ -512,6 +513,59 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             return
         }
         selectProfile(name)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action == #selector(deleteProfileClicked) ? selectedName != nil && !busy : true
+    }
+
+    /// Asks, then stops the selected profile's tunnel, removes its tunnel project and its folder, and refreshes the window.
+    @objc private func deleteProfileClicked() {
+        guard !busy, let name = selectedName else { return }
+        let run = self.run(name)
+        guard !run.checking, !run.serverTesting else {
+            showError("“\(name)” is busy", SetupError("Wait for its domain check or server test to finish, then delete it."))
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete the profile “\(name)”?"
+        alert.informativeText = "This stops its tunnel and removes its credentials, domains and server list from this Mac. To use it again, import it again."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            self.deleteProfile(name)
+        }
+    }
+
+    private func deleteProfile(_ name: String) {
+        setBusy(true)
+        status.stringValue = "Deleting “\(name)”…"
+        let run = self.run(name)
+        run.tunnel.onChange = nil
+        run.tunnel.stop {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let outcome = Result { try ProfileStore.delete(name) }
+                DispatchQueue.main.async {
+                    self.runs[name] = nil
+                    self.setBusy(false)
+                    switch outcome {
+                    case .success(let warning):
+                        self.reloadProfiles()
+                        self.selectProfile(ProfileStore.names().first)
+                        var message = "Deleted “\(name)”."
+                        if let warning { message += " Its tunnel was not removed: \(warning)" }
+                        if self.pacServer != nil { message += " The browser keeps the old rules until you relaunch it." }
+                        self.status.stringValue = message
+                    case .failure(let error):
+                        self.status.stringValue = "Ready"
+                        self.showError("The profile can’t be deleted", error)
+                        self.startActiveTunnels()
+                    }
+                }
+            }
+        }
     }
 
     @objc private func chooseProfileFile() {
