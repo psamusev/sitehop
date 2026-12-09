@@ -9,7 +9,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.sitehop</string>
+	<string>io.github.psamusev.sitehop</string>
 	<key>CFBundleName</key>
 	<string>SiteHop</string>
 	<key>CFBundlePackageType</key>

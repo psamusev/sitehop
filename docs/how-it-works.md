@@ -41,4 +41,4 @@ SiteHop keeps everything it stores in `~/Library/Application Support/SiteHop`, o
 
 Imported profiles and credentials stay out of this project and out of the app bundle.
 
-The launcher does not install an extension or change macOS proxy settings. The selected profile, browser and mode persist through `UserDefaults`; each profile's domains and port live in its own `settings.json`. The bundle identifier is `io.github.sitehop`.
+The launcher does not install an extension or change macOS proxy settings. The selected profile, browser and mode persist through `UserDefaults`; each profile's domains and port live in its own `settings.json`. The bundle identifier is `io.github.psamusev.sitehop`.
