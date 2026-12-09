@@ -27,4 +27,6 @@ printf '%s\n' video.example example.com | "$exe" --set-domains 'Name'   # empty 
 "$exe" --serve-test-pac                    # serve the profiles' PAC without a browser and print its URL; stop with Ctrl+C
 ```
 
+`--check-backend`, `--test-servers` and `--stop-backend` first check that the `docker` command and its Compose plugin (with `up --wait-timeout`) are there. If not, they print the same message as the window's banner and exit with status 1. They don't check that the engine is running.
+
 Without a name, a command uses the profile selected in the window; a name that isn't an imported profile is reported. `--check-domains` exits with status 1 if any domain fails through the tunnel.

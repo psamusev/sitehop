@@ -16,6 +16,12 @@ func profileArgument() -> String? {
     }
     return arguments[1]
 }
+
+/// Ends the program with the message the window's banner shows when docker or Compose is missing.
+func requireDocker() {
+    if let problem = dockerProblem() { fail(SetupError(problem)) }
+}
+
 // Print each line as it comes, also when the output goes to a file or pipe.
 setvbuf(stdout, nil, _IOLBF, 0)
 switch arguments.first {
@@ -151,6 +157,7 @@ case "--tick-servers":
 
 case "--test-servers":
     // --test-servers [name]: test every server with the saved domain list, tick those that pass, settle on one.
+    requireDocker()
     do {
         guard let profile = profileArgument() else {
             throw SetupError("Import an OpenVPN profile first.")
@@ -214,6 +221,7 @@ case "--exit":
     print(exitText)
 
 case "--check-backend":
+    requireDocker()
     do {
         guard let profile = profileArgument() else {
             throw SetupError("Import an OpenVPN profile first.")
@@ -234,9 +242,10 @@ case "--describe-pull-failure":
 
 case "--clean-up-tunnels":
     let removed = cleanUpLeftoverTunnels()
-    print(removed.isEmpty ? "No leftover tunnels (or the Docker engine isn’t running)" : "Removed " + removed.joined(separator: ", "))
+    print(removed.isEmpty ? "No leftover tunnels (or a Docker engine isn’t running)" : "Removed " + removed.joined(separator: ", "))
 
 case "--stop-backend":
+    requireDocker()
     do {
         guard let profile = profileArgument() else {
             throw SetupError("Import an OpenVPN profile first.")

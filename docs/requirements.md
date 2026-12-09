@@ -12,6 +12,8 @@
 | Internet access on the first start | Docker downloads the Gluetun image (about 60 MB, pinned by digest, available for `arm64` and `amd64`) | — |
 | Your usual VPN or network connection | Everything not on a domain list goes through it. The launcher neither starts nor checks it | — |
 
+SiteHop checks for the `docker` command and the Compose plugin when it starts and each time it comes to the front. If either is missing, the window shows a banner with **How to Install** (this page) and **Check Again**, and **Launch** and **Test All Servers** stay off until the check passes. It does not check that the engine is running.
+
 If the engine isn't running, the app opens Docker Desktop, OrbStack or Rancher Desktop when one of them is installed, purely as a convenience, and waits up to two minutes. Engines without an app, such as Colima, must already be running. The app never uses an engine's own API, only the `docker` command.
 
 `zipinfo` and `ditto`, used to unpack `.zip` profiles, ship with macOS. Nothing needs Homebrew, Python or Node.js at run time.

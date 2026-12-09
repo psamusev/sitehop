@@ -78,6 +78,7 @@ func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool =
 func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?) throws {
     // A settings file from a newer SiteHop, or one that can't be read, has no port or domains we can trust.
     if let blocker = Settings.blocker(profile) { throw SetupError(blocker) }
+    if let problem = dockerProblem() { throw SetupError(problem) }
     var (compose, environment) = try composeArguments(profile: profile)
     try waitForDockerEngine(openApp: openEngineApp)
     try ensureTunnelImage(compose: compose, environment: environment, progress: progress)
@@ -92,7 +93,7 @@ func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, 
             throw SetupError("Another program or container already uses port \(port).")
         }
         if up.output.contains("is not a docker command") || up.output.contains("unknown command") {
-            throw SetupError("The docker command has no Compose plugin. Install Docker Compose v2 for your engine.")
+            throw SetupError(composeMissingMessage)
         }
         let detail = up.output.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
         throw SetupError("Gluetun did not become healthy. \(detail)")
