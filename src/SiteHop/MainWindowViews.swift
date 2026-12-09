@@ -263,7 +263,7 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
         }
         // A site was added or removed. Reloading moves the "Add a site" field, so keep typing in it if it had the cursor.
         let selected = table.selectedRow
-        let editing = addField.currentEditor() != nil
+        let editing = addFieldHasCursor
         table.reloadData()
         if selected >= 0, selected < rows.count { table.selectRowIndexes(IndexSet(integer: selected), byExtendingSelection: false) }
         if editing { focusAddField() }
@@ -277,9 +277,21 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
         table.reloadData(forRowIndexes: indexes, columnIndexes: IndexSet(integer: 0))
     }
 
+    /// Whether the window's cursor is in the "Add a site" field. Its `currentEditor()` alone isn't enough: a reload
+    /// that moves the field can leave it set while the window's first responder is something else.
+    private var addFieldHasCursor: Bool {
+        guard let editor = view.window?.firstResponder as? NSTextView, editor.isFieldEditor else { return false }
+        return editor.delegate === addField
+    }
+
     /// Puts the cursor in the "Add a site" row.
     func focusAddField() {
-        guard let window = view.window, addField.currentEditor() == nil else { return }
+        guard let window = view.window, !addFieldHasCursor else { return }
+        // After `reloadData` the field is out of the window until the table lays out its rows again.
+        if addField.window == nil {
+            table.scrollRowToVisible(rows.count)
+            table.layoutSubtreeIfNeeded()
+        }
         let text = addField.stringValue
         window.makeFirstResponder(addField)
         // Put the cursor at the end rather than selecting what was typed.

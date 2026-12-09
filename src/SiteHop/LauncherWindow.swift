@@ -1159,8 +1159,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     let failedCount = lines.filter { $0.hasPrefix("✗") }.count
                     run.failedCount = failedCount
                     let unchecked = lines.filter { $0.hasPrefix("…") }.count
-                    let summary = failedCount > 0 ? "\(failedCount) of \(domains.count) sites don’t open through the VPN."
-                        : unchecked > 0 ? "\(unchecked) of \(domains.count) sites haven’t been checked yet."
+                    let summary = failedCount > 0 ? "\(failedCount) of \(domains.count) sites \(failedCount == 1 ? "doesn’t" : "don’t") open through the VPN."
+                        : unchecked > 0 ? "\(unchecked) of \(domains.count) sites \(unchecked == 1 ? "hasn’t" : "haven’t") been checked yet."
                         : "All \(domains.count) sites open through the VPN."
                     var shown = header + stamp + [summary] + lines
                     run.failsOnEveryServer.subtract(done.filter { !report.failed.contains($0) })
@@ -1259,6 +1259,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }, completion: { [weak self, weak run] passed, failure in
             guard let self, let run, self.runs[run.name] === run else { return }
             run.serverTesting = false
+            // The test used the list it started with: sites removed meanwhile lose the results it stored for them.
+            let remaining = run.settings.domains
+            Pool.pruneResults(run.name, keeping: remaining)
+            failingEverywhere.formIntersection(remaining)
             self.showTunnelStates()
             self.settingsWindow?.servers?.reload()
             let current = Pool.load(run.name).current ?? "?"
@@ -1268,7 +1272,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             } else if let passed {
                 note = "Switched from server \(from) to \(passed.address) because \(reason.prefix(1).lowercased() + reason.dropFirst())"
             } else {
-                note = "\(lead)None of the \(candidates.count) ticked server\(candidates.count == 1 ? "" : "s") tried loads every domain; "
+                // The count includes the server it started on, as the site rows' "N servers tried" does.
+                note = "\(lead)None of the \(candidates.count + 1) servers tried opens every site; "
                     + "using \(current). Test All Servers in Settings → Advanced tries every one."
                 if triedWithResult > 0 { run.failsOnEveryServer.formUnion(failingEverywhere) }
             }
@@ -1453,6 +1458,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }, completion: { [weak self, weak run] _, failure in
             guard let self, let run, self.runs[run.name] === run else { return }
             run.serverTesting = false
+            // Sites removed during the test lose the results it stored for them.
+            let domains = run.settings.domains
+            Pool.pruneResults(profile, keeping: domains)
             self.setChecking(run, false)
             let pool = Pool.load(profile)
             let passing = pool.servers.filter { $0.reachable(for: domains) == true }.count
