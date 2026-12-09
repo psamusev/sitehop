@@ -126,6 +126,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     // MARK: Menu
 
+    func menuDidClose(_ menu: NSMenu) {
+        // After the clicked action ran: the question is skipped when that action put up an alert.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.launcher.offerUpdateChecks() }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let profiles = launcher.statusProfiles()
@@ -135,6 +140,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         header.isEnabled = false
         menu.addItem(header)
         menu.addItem(.separator())
+
+        if let release = Updates.shared.available {
+            let news = NSMenuItem(title: "SiteHop \(release.version) is available", action: nil, keyEquivalent: "")
+            news.isEnabled = false
+            menu.addItem(news)
+            for line in release.notes {
+                let note = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+                note.indentationLevel = 1
+                note.isEnabled = false
+                menu.addItem(note)
+            }
+            let download = NSMenuItem(title: "Download…", action: #selector(downloadUpdate), keyEquivalent: "")
+            download.target = self
+            menu.addItem(download)
+            menu.addItem(.separator())
+        }
 
         if profiles.isEmpty {
             let none = NSMenuItem(title: "No profiles. Open SiteHop… to import one.", action: nil, keyEquivalent: "")
@@ -210,7 +231,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(login)
         menu.addItem(.separator())
 
-        // "Check for Updates…" (issue #19) goes here, above About SiteHop.
+        let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        update.target = self
+        update.isEnabled = launcher.menuActionsEnabled
+        menu.addItem(update)
+        let automatic = NSMenuItem(title: "Check Automatically", action: #selector(toggleAutomaticUpdates), keyEquivalent: "")
+        automatic.target = self
+        automatic.isEnabled = launcher.menuActionsEnabled
+        automatic.state = Updates.shared.automatic ? .on : .off
+        menu.addItem(automatic)
         let about = NSMenuItem(title: "About SiteHop", action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         menu.addItem(about)
@@ -226,6 +255,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func switchServer(_ sender: NSMenuItem) {
         if let name = sender.representedObject as? String { launcher.switchServerNow(name) }
     }
+
+    @objc private func checkForUpdates() { Updates.shared.checkAndTell() }
+    @objc private func downloadUpdate() { Updates.shared.download() }
+    @objc private func toggleAutomaticUpdates() { Updates.shared.automatic.toggle() }
 
     @objc private func launchBrowser() { launcher.launchFromMenu() }
     @objc private func openWindow() { launcher.showWindow() }

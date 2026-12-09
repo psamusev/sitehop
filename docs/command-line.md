@@ -25,6 +25,8 @@ printf '%s\n' video.example example.com | "$exe" --set-domains 'Name'   # empty 
 "$exe" --describe-pull-failure < output    # the message for the output of a failed image download; no Docker
 "$exe" --quit-plan < cases                      # what quitting does for lines of "<user|logout|restart|shutdown> <browser|none>" (ask, stop-tunnels, stop-tunnels-quickly), also accepting a raw four-character reason code such as `rlgo` in place of the word; no Docker
 "$exe" --overall-state < healths           # the menu bar icon's state (none, ok, working, failing) for lines of off, stopped, working, ok, failing; no Docker
+"$exe" --compare-versions v1.1.0 1.0.0     # "newer" or "not newer": a release tag against the running version; no network
+"$exe" --check-release 1.0.0 < release.json  # what a GitHub latest-release answer means for that version: "newer <version> <url>" and "note <line>"s, "not newer" or "ignored" (draft or pre-release); no network
 "$exe" --print-pac < domains               # the PAC for one list on port 8888
 "$exe" --serve-test-pac                    # serve the profiles' PAC without a browser and print its URL; stop with Ctrl+C
 ```

@@ -20,6 +20,8 @@ SiteHop lives in the menu bar, like most VPN apps: an icon at the top right of t
 - **Launch Browser** / **Relaunch Browser** does what the window's button does, and is available under the same conditions (and, like the other actions, not while SiteHop is quitting or asking about the browser). With an unsaved edit in the window, it opens the window instead. If the launch fails, the window opens with the message.
 - **Open SiteHop…** brings the window to the front.
 - **Open at Login** starts SiteHop when you log in. It uses the system's login items, so it also shows, and can be switched off, in System Settings → General → Login Items. A checkmark means it is on. If macOS asks for approval, the item says so and opens Login Items. Moving SiteHop to the Applications folder first is the most reliable way to keep the login item working.
+- **Check for Updates…** looks for a newer version now and always answers: that SiteHop is up to date, that a new version is available (with the first lines of its release notes and **Download…**), or why it couldn't check. It is also in the SiteHop menu at the top left while the window is in front.
+- **Check Automatically** turns on the daily check described under [Updates](#updates). When a newer version is known, the menu starts with **SiteHop *X.Y.Z* is available**, the first lines of its notes and **Download…**.
 - **About SiteHop** shows the version; include it in bug reports.
 - **Quit SiteHop** stops the tunnels and asks about the browser, as described in step 13.
 
@@ -56,5 +58,25 @@ Closing the window leaves SiteHop running in the menu bar; quit it from the menu
     - **Separate profile:** **Quit Both** (the default) closes it; its logins stay for the next launch. **Leave It Running** keeps it open.
 
     Logging out, restarting or shutting down your Mac asks nothing: the browser is quitting too, so SiteHop stops the tunnels (waiting at most a few seconds for the engine) and lets macOS go on. If the question is open at that moment, it closes.
+
+## Updates
+
+SiteHop doesn't update itself. It can tell you when a newer version exists:
+
+- **Check for Updates…** (menu bar menu or SiteHop menu) checks now. The answer is always shown. It only looks at the latest published release; drafts and pre-releases are ignored, and so is anything that isn't newer than the version you run.
+- **Automatic checks are off until you allow them.** After your first successful browser launch, SiteHop asks once, the next time you open its menu or window. You can change the answer any time with **Check Automatically** in the menu bar menu. When on, SiteHop checks at most once a day (when it starts or while running). Automatic checks stay quiet when they fail (no network, a rate limit); only a check you ask for says it couldn't check.
+- When a newer version is known, the menu bar menu shows **SiteHop *X.Y.Z* is available**, the first lines of the release notes and **Download…**, which opens the release page in your browser. Nothing is downloaded or installed for you.
+- **To install it,** download the zip from the release page, quit SiteHop (this removes its tunnels), replace SiteHop in Applications with the new one and open it. Releases aren't signed with an Apple Developer ID, so go through **Open Anyway** again, as in [Requirements](requirements.md). Your profiles and settings are kept.
+
+## Privacy
+
+SiteHop has no account, analytics or tracking, and sends nothing to its author. It makes network connections in these cases:
+
+- **Domain checks** load `https://<domain>/` for each domain on a list twice: through the profile's tunnel, and directly over your normal connection, so the site sees your own address. This happens when a tunnel becomes ready, when you click **Check Domains**, and every 10 minutes while SiteHop runs.
+- **The exit address and place** of each running tunnel are looked up through the tunnel at `ipinfo.io`, and at `api.ipify.org` if that fails.
+- **VPN server host names** from your profile are resolved with your system's DNS, to list and switch servers.
+- **Docker Hub:** when the Gluetun image isn't on your machine, Docker pulls it.
+- **The Gluetun container** makes its own connections through the tunnel with Gluetun's default settings, such as DNS over TLS to Cloudflare for the proxied host names, a public-address lookup, a version check against GitHub, health-check connections and blocklist downloads. SiteHop doesn't change these; see the [Gluetun wiki](https://github.com/qdm12/gluetun-wiki) for what it does.
+- **GitHub (`api.github.com`)**, for update checks only: one request for the latest release of SiteHop, when you click **Check for Updates…** and, if you turned on **Check Automatically**, when SiteHop starts and then at most once a day. GitHub sees your IP address and the request: `SiteHop/<version>` as the User-Agent, `Accept-Language: en`, and the standard headers the system adds to any request. SiteHop sends no identifier, profile, domain or setting, and keeps no cookies.
 
 See [Troubleshooting](troubleshooting.md) when a site doesn't load, and [How SiteHop works](how-it-works.md) for what happens behind each step.
