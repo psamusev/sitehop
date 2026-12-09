@@ -16,6 +16,7 @@ Version 1.0.0 is the first public release: the repository becomes public and the
 | [#16](https://github.com/psamusev/sitehop/issues/16) Keep saved profiles readable across versions | Read saved files so later versions can add fields, never overwrite an unreadable file, add a format version, and settle the bundle ID |
 | [#17](https://github.com/psamusev/sitehop/issues/17) Don't interrupt logout, restart or shutdown | Ask about the browser only when the user quits SiteHop, not when macOS does |
 | [#18](https://github.com/psamusev/sitehop/issues/18) Download the tunnel image up front and clean up leftover tunnels | A clear first start on a new Mac, and no containers left running after a crash or a deleted profile |
+| [#20](https://github.com/psamusev/sitehop/issues/20) Show when domain changes still need a check or a relaunch | Mark a changed list as not saved, not checked, or not yet in the running browser, and make the next step the default button |
 | [#19](https://github.com/psamusev/sitehop/issues/19) Check for updates | **Check for Updates…** against GitHub Releases, automatic checks opt-in; download stays manual |
 | [#5](https://github.com/psamusev/sitehop/issues/5) Automatic builds and releases | GitHub Actions: tests on every push, and a release build for every version tag |
 | [#13](https://github.com/psamusev/sitehop/issues/13) Walk through the documentation | Read every page as a new user and a new contributor: correct, concise, easy to navigate, relevant to its reader |
