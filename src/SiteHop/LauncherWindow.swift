@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 /// rarely enough not to add noticeable traffic.
 let watchInterval: TimeInterval = 10 * 60
 
+/// Set once the window has been shown at a start, so later starts begin in the menu bar only.
+let windowShownKey = "WindowShown"
+
 /// One profile's tunnel and the state of its domain check. Main thread only.
 final class ProfileRun {
     let name: String
@@ -18,6 +21,8 @@ final class ProfileRun {
     /// Where the tunnel's traffic leaves, such as "203.0.113.7 · Frankfurt, DE".
     var exit: String?
     var lastChecked: Date?
+    /// How many of the profile's domains failed in the last check or stored result; 0 when none, or not known yet.
+    var failedCount = 0
 
     init(name: String) {
         self.name = name
@@ -75,6 +80,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private let dockerBanner = NSStackView()
     private let dockerBannerText = NSTextField(wrappingLabelWithString: "")
     private var watchTimer: Timer?
+    /// The icon in the menu bar and its menu; SiteHop has no Dock icon.
+    private var statusMenu: StatusMenu?
+    /// Set when a launch was started from the menu, so a failure shows the window where the message is.
+    private var launchedFromMenu = false
+    /// True while the question about the browser is open at quit.
+    private var askingAboutQuit = false
     private let timeFormat: DateFormatter = {
         let format = DateFormatter()
         format.timeStyle = .short
@@ -97,6 +108,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             if !run.tunnel.isReady {
                 run.checkFinished = false
                 run.exit = nil
+                run.failedCount = 0
             }
             self.updateLaunchEnabled()
             self.showTunnelStates()
@@ -150,6 +162,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         editor.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
         editor.textContainerInset = NSSize(width: 8, height: 8)
         editor.isRichText = false
+        editor.allowsUndo = true
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
         editor.isAutomaticSpellingCorrectionEnabled = false
@@ -257,21 +270,31 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         Settings.ensure()
         reloadProfiles()
         selectProfile(ProfileStore.selected)
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        statusMenu = StatusMenu(launcher: self)
+        var needsWindow = false
         if let browser = browsers.first(where: { $0.runningSeparate() != nil }), let leftover = browser.runningSeparate() {
             // Its PAC server ended with the previous launcher session, so its rules no longer load.
             observedApp = leftover
             observedBrowser = browser
             observedMode = .separate
             status.stringValue = "The SiteHop \(browser.name) is running without this session’s rules. Relaunch it."
+            needsWindow = true
         } else {
             status.stringValue = "Ready"
         }
         updateBrowserTexts()
         let notices = Storage.listen { [weak self] message in DispatchQueue.main.async { self?.status.stringValue = message } }
         // Keep what the status already says, such as the warning about a browser running without this session's rules.
-        if !notices.isEmpty { status.stringValue = ([status.stringValue].filter { $0 != "Ready" } + notices).joined(separator: "\n") }
+        if !notices.isEmpty {
+            status.stringValue = ([status.stringValue].filter { $0 != "Ready" } + notices).joined(separator: "\n")
+            needsWindow = true
+        }
+        // The window opens on the first start, when there is nothing to run yet, and when it has a message to show;
+        // otherwise SiteHop stays in the menu bar.
+        if needsWindow || ProfileStore.names().isEmpty || !UserDefaults.standard.bool(forKey: windowShownKey) {
+            UserDefaults.standard.set(true, forKey: windowShownKey)
+            showWindow()
+        }
         startActiveTunnels()
         // Installing docker and coming back works without a restart.
         checkDocker()
@@ -326,6 +349,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         let menu = NSMenu()
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = NSMenu()
+        appMenuItem.submenu?.addItem(withTitle: "About SiteHop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Import OpenVPN Profile…", action: #selector(chooseProfileFile), keyEquivalent: "o")
         appMenuItem.submenu?.addItem(withTitle: "Delete Profile…", action: #selector(deleteProfileClicked), keyEquivalent: "")
         appMenuItem.submenu?.addItem(.separator())
@@ -333,6 +358,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         menu.addItem(appMenuItem)
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
@@ -340,13 +367,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         let editItem = NSMenuItem()
         editItem.submenu = edit
         menu.addItem(editItem)
+        // Without a Dock icon the menus show only while the window is in front, but the shortcuts must work there.
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let windowItem = NSMenuItem()
+        windowItem.submenu = windowMenu
+        menu.addItem(windowItem)
+        NSApp.windowsMenu = windowMenu
         NSApp.mainMenu = menu
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { window.makeKeyAndOrderFront(nil) }
+        if !flag { showWindow() }
         return true
     }
 
@@ -403,8 +438,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         }
         choices.forEach { alert.addButton(withTitle: $0.title) }
         alert.addButton(withTitle: "Cancel")
-        if !window.isVisible { window.makeKeyAndOrderFront(nil) }
-        alert.beginSheetModal(for: window) { response in
+        showWindow()
+        askingAboutQuit = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            self?.askingAboutQuit = false
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             if choices.indices.contains(index) { choices[index].action() }
         }
@@ -562,11 +599,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         if !domains.isEmpty, !Pool.uncheckedDomains(name, domains).isEmpty {
             run.checkFinished = false
         }
+        if !run.checking { run.failedCount = storedLines(run, domains).filter { $0.hasPrefix("✗") }.count }
         if !quitting {
             if !run.checking, run.isActive, run.tunnel.isReady { show(run, storedLines(run, domains)) }
             startActiveTunnels()
             updatePending()
             updateBrowserTexts()
+            // New domains on a running tunnel are checked at once, so "checking" is what the menu bar shows, not a wait
+            // for the next 10-minute check. A launch waiting for them (`launchAfterCheck`) joins this check.
+            if run.isActive, run.tunnel.isReady, !run.checking, !run.serverTesting, !run.checkFinished {
+                runDomainCheck(run, full: false)
+            }
         }
     }
 
@@ -582,6 +625,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 run.checking = false
                 run.checkFinished = false
                 run.exit = nil
+                run.failedCount = 0
                 run.results = ""
             default:
                 break
@@ -594,6 +638,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
 
     /// One line per profile: its tunnel, port, server and exit.
     private func showTunnelStates() {
+        statusMenu?.refresh()
         guard !quitting else { return }
         let names = ProfileStore.names()
         guard !names.isEmpty else {
@@ -626,8 +671,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                     parts.append("exit " + (run.exit ?? "…"))
                     if let checked = run.lastChecked { parts.append("checked \(timeFormat.string(from: checked))") }
                     line = parts.joined(separator: " · ")
-                    color = run.checkFinished && !run.results.contains("✗") ? .systemGreen
-                        : run.results.contains("✗") && !run.checking ? .systemOrange : .secondaryLabelColor
+                    color = run.checkFinished && run.failedCount == 0 ? .systemGreen
+                        : run.failedCount > 0 && !run.checking ? .systemOrange : .secondaryLabelColor
                 case .failed(let message):
                     line = "✗ \(name): \(message)"
                     color = .systemRed
@@ -853,6 +898,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     private func showError(_ title: String, _ error: Error) {
+        showWindow()
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = error.localizedDescription
@@ -915,6 +961,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                     let stored = self.storedLines(run, domains)
                     let lines = zip(domains, stored).map { fresh[$0] ?? $1 }
                     let failedCount = lines.filter { $0.hasPrefix("✗") }.count
+                    run.failedCount = failedCount
                     let unchecked = lines.filter { $0.hasPrefix("…") }.count
                     let summary = failedCount > 0 ? "\(failedCount) of \(domains.count) domains don’t load through the tunnel."
                         : unchecked > 0 ? "\(unchecked) of \(domains.count) domains haven’t been checked yet."
@@ -955,17 +1002,35 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         serversSheet?.reload()
     }
 
+    /// Switch Server in the menu: leaves the server in use for the next ticked one that loads every domain.
+    func switchServerNow(_ name: String) {
+        guard ProfileStore.names().contains(name) else { return }
+        let run = self.run(name)
+        guard menuActionsEnabled, run.isActive, !run.checking, !run.serverTesting, !busy, dockerMissing == nil else { return }
+        let domains = run.settings.domains
+        guard !Pool.alternatives(Pool.load(name), domains: domains).isEmpty else {
+            // Nothing to switch to: say so without touching the state of the check.
+            show(run, [run.results, "No other ticked server to try. Open Servers… to test or tick more."].filter { !$0.isEmpty })
+            return
+        }
+        setChecking(run, true)
+        switchServer(run, domains: run.settings.domains, failed: [], shown: [])
+    }
+
+    /// With no `failed` domains, the switch was asked for rather than caused by a failure.
     private func switchServer(_ run: ProfileRun, domains: [String], failed: [String], shown: [String]) {
         let pool = Pool.load(run.name)
         let from = pool.current ?? "the current server"
         let candidates = Pool.alternatives(pool, domains: domains)
-        let reason = "\(failed.joined(separator: ", ")) \(failed.count == 1 ? "fails" : "fail") on server \(from)."
+        let reason = failed.isEmpty ? "you asked to switch away from server \(from)."
+            : "\(failed.joined(separator: ", ")) \(failed.count == 1 ? "fails" : "fail") on server \(from)."
         guard !candidates.isEmpty else {
             setChecking(run, false)
             show(run, shown + ["No other ticked server to try. Open Servers… to test or tick more."])
             return
         }
-        var log = ["✗ \(reason) Switching servers…"]
+        let lead = failed.isEmpty ? "" : "✗ \(reason) "
+        var log = [failed.isEmpty ? "Switching away from server \(from)…" : "✗ \(reason) Switching servers…"]
         show(run, log)
         run.serverTesting = true
         showTunnelStates()
@@ -989,11 +1054,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             let current = Pool.load(run.name).current ?? "?"
             let note: String
             if let failure {
-                note = "✗ \(reason) No ticked server worked, and the tunnel didn’t restart: \(failure)"
+                note = "\(lead)No ticked server worked, and the tunnel didn’t restart: \(failure)"
             } else if let passed {
                 note = "Switched from server \(from) to \(passed.address) because \(reason.prefix(1).lowercased() + reason.dropFirst())"
             } else {
-                note = "✗ \(reason) No other ticked server loads every domain; using \(current)."
+                note = "\(lead)No other ticked server loads every domain; using \(current)."
             }
             self.runDomainCheck(run, allowSwitch: false, note: note)
         })
@@ -1014,6 +1079,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             let domains = run.settings.domains
             if pool.servers.first(where: { $0.address == pool.current })?.reachable(for: domains) == true, !quitting {
                 DispatchQueue.main.async { [weak self] in self?.beginLaunch() }
+            } else {
+                endMenuLaunchWithoutLaunching()
             }
         }
     }
@@ -1027,7 +1094,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     /// Launch waits until every running tunnel has finished its domain check, so the browser starts on checked tunnels.
     private func updateLaunchEnabled() {
         let active = activeRuns
-        launch.isEnabled = !busy && selectedBrowser != nil && !active.isEmpty && dockerMissing == nil
+        launch.isEnabled = !busy && !quitting && selectedBrowser != nil && !active.isEmpty && dockerMissing == nil
             && active.allSatisfy { !$0.checking && $0.checkFinished }
         launch.toolTip = launch.isEnabled ? nil
             : dockerMissing != nil ? "Needs a Docker engine with its command line tool. See the message above."
@@ -1045,6 +1112,87 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             default: break
             }
         }
+    }
+
+    // MARK: Menu bar
+
+    /// How a profile's tunnel is doing, with the words the menu shows for it.
+    private func health(_ run: ProfileRun) -> (ProfileHealth, String) {
+        guard run.isActive else { return (.off, "off, no domains") }
+        switch run.tunnel.state {
+        case .idle: return (.stopped, "stopped")
+        case .failed: return (.failing, "tunnel failed")
+        case .starting:
+            return (.working, run.serverTesting ? "switching servers…" : "starting…")
+        case .ready:
+            if run.serverTesting { return (.working, "switching servers…") }
+            if run.checking { return (.working, "checking domains…") }
+            let failures = run.failedCount
+            if failures > 0 { return (.failing, "\(failures) domain\(failures == 1 ? "" : "s") fail") }
+            return run.checkFinished ? (.ok, "all domains load") : (.working, "waiting for the check…")
+        }
+    }
+
+    /// Every profile as the menu shows it, in profile order.
+    func statusProfiles() -> [StatusProfile] {
+        ProfileStore.names().map { name in
+            let run = self.run(name)
+            let (state, text) = health(run)
+            let running = state != .off && state != .stopped
+            // The exit reads "203.0.113.7 · Frankfurt, DE"; the menu shows the place.
+            let place = run.tunnel.isReady ? run.exit?.components(separatedBy: " · ").last : nil
+            let idle = !run.checking && !run.serverTesting && !busy && menuActionsEnabled
+            let hasAlternative = !Pool.alternatives(Pool.load(name), domains: run.settings.domains).isEmpty
+            return StatusProfile(name: name, health: state, state: text, exitPlace: place == "unknown" ? nil : place,
+                                 server: running ? Pool.load(name).current : nil,
+                                 canCheck: running && idle, canSwitch: running && idle && dockerMissing == nil && hasAlternative)
+        }
+    }
+
+    var statusLaunchTitle: String { launch.title }
+    var statusLaunchEnabled: Bool { launch.isEnabled && menuActionsEnabled }
+
+    /// False while quitting, and while the question about the browser is open, so the menu can't start anything meanwhile.
+    var menuActionsEnabled: Bool { !quitting && !askingAboutQuit }
+
+    /// Brings the window to the front, also from the menu bar.
+    func showWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Whether the editor holds something other than the saved list; the menu then sends you to the window to decide.
+    private var editorHasUnsavedEdit: Bool {
+        guard let name = selectedName else { return false }
+        guard let domains = try? parseDomains(editor.string, allowEmpty: true) else { return true }
+        return domains != Settings.load(name).domains
+    }
+
+    /// Check Domains in the menu: every profile whose tunnel runs, with the list as saved.
+    func checkAllDomains() {
+        guard menuActionsEnabled else { return }
+        if editorHasUnsavedEdit { showWindow(); return }
+        launchAfterCheck = nil
+        for run in activeRuns where !run.checking && !run.serverTesting && !run.tunnel.isIdle {
+            runDomainCheck(run, full: false)
+        }
+    }
+
+    /// Launch or Relaunch Browser in the menu: the same as the window's button.
+    func launchFromMenu() {
+        guard menuActionsEnabled, launch.isEnabled else { return }
+        if editorHasUnsavedEdit { showWindow(); return }
+        launchedFromMenu = true
+        beginLaunch()
+        // A launch that went ahead ends in `finish`, and one that waits for a check is settled in `setChecking`.
+        // Anything else ended early, and its message is in the window.
+        if !busy && launchAfterCheck == nil { endMenuLaunchWithoutLaunching() }
+    }
+
+    private func endMenuLaunchWithoutLaunching() {
+        guard launchedFromMenu else { return }
+        launchedFromMenu = false
+        showWindow()
     }
 
     // MARK: Servers
@@ -1320,7 +1468,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                     self.finish(error.localizedDescription)
                     return
                 }
-                self.finish(self.rulesFetched ? "\(browser.name) loaded the proxy rules." : "Waiting for \(browser.name) to load the rules…")
+                self.finish(self.rulesFetched ? "\(browser.name) loaded the proxy rules." : "Waiting for \(browser.name) to load the rules…",
+                            isError: false)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
                     guard let self, self.observedApp?.isTerminated == false, !self.rulesFetched, self.pacServer != nil else { return }
                     self.status.stringValue = mode == .usual
@@ -1331,8 +1480,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         }
     }
 
-    private func finish(_ message: String) {
+    /// Ends a launch. A failure shows the window if the launch came from the menu, because the message is there.
+    private func finish(_ message: String, isError: Bool = true) {
         setBusy(false)
         status.stringValue = message
+        if isError, launchedFromMenu, !window.isVisible { showWindow() }
+        launchedFromMenu = false
     }
 }

@@ -23,6 +23,7 @@ printf '%s\n' video.example example.com | "$exe" --set-domains 'Name'   # empty 
 "$exe" --clean-up-tunnels                  # remove sitehop-… tunnels no profile with domains owns; needs the engine running
 "$exe" --print-leftover-tunnels < projects # which of the given project names that cleanup would remove; no Docker
 "$exe" --describe-pull-failure < output    # the message for the output of a failed image download; no Docker
+"$exe" --overall-state < healths           # the menu bar icon's state (none, ok, working, failing) for lines of off, stopped, working, ok, failing; no Docker
 "$exe" --print-pac < domains               # the PAC for one list on port 8888
 "$exe" --serve-test-pac                    # serve the profiles' PAC without a browser and print its URL; stop with Ctrl+C
 ```

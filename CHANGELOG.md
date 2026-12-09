@@ -8,6 +8,9 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 
 ### Added
 
+- SiteHop is a menu bar app: an icon at the top right of the screen and no Dock icon. The icon is green when every running tunnel works, orange while one is starting, checking or switching servers, red when a site fails or a tunnel didn't start, and grey when no profile has domains or no tunnel is running. Its menu lists each profile with its state, exit place and server, and offers **Check Domains** (all running profiles), **Switch Server** (names its profile), **Launch Browser** / **Relaunch Browser**, **Open SiteHop…**, **Open at Login** (through `SMAppService`, so it also shows in System Settings → General → Login Items), **About SiteHop** with the version, and **Quit SiteHop**, which asks about the browser as before.
+- The window opens on the first start and when there are no profiles, and from **Open SiteHop…**; otherwise SiteHop starts in the menu bar with its tunnels running. Closing the window leaves SiteHop running. **⌘C**, **⌘V**, **⌘X**, **⌘A**, **⌘Z**, **⌘W**, **⌘M** and **⌘Q** work while the window is in front.
+- `--overall-state` prints the icon's state for a list of profile healths, for tests.
 - The window shows when a domain change still needs a step: next to **Domains for *profile*** while the list is not saved or not checked, with **Check Domains** as the default button, and in a note that names the added and removed domains when the running browser still has the old rules, with the button reading **Relaunch *browser* to Apply**. `--set-domains` and `--list-profiles` print the same reminders.
 - Domain results are kept per domain and server, with their time. After an edit only new domains are checked, removing domains needs no check, and **Test All Servers** tests only domains without a recent result (**Test Again** re-tests everything). Older `servers.json` files still load.
 

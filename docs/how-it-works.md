@@ -4,6 +4,8 @@ SiteHop is a macOS launcher that sends short lists of websites in a Chromium-bas
 
 The app owns its whole VPN path. You import OpenVPN profiles (`.ovpn`, or a `.zip` that contains one with its certificate files). For each profile with domains, the app runs a Gluetun container defined in this project, which exposes an HTTP proxy on its own loopback port: `127.0.0.1:8888` for the first profile, then `8889`, and so on. The app serves one Proxy Auto-Config (PAC) script on a separate loopback port that sends each domain to its profile's port, and passes its URL to the browser at startup with `--proxy-pac-url`.
 
+SiteHop is a menu bar app (`LSUIElement`, no Dock icon). One state, kept by the launcher for each profile, feeds both the window and the menu bar: the tunnel's state, whether a domain check or server test is running, and whether the last check showed a failing domain. The icon's colour is the worst of them, with orange (something in progress) before red (something fails), then green, and grey when no profile has domains or no tunnel is running. The menu is rebuilt each time it opens. Open at Login registers the app with `SMAppService`, so macOS owns the setting and shows it in Login Items. The window opens at the first start, which a stored flag records, or when there are no profiles; closing it does not quit.
+
 ## Routing rules
 
 | Request | Route |
