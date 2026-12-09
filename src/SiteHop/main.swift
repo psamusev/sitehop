@@ -288,6 +288,25 @@ case "--quit-plan":
         print(quitPlan(systemQuit: isSystemQuitReason(reason), browserRunning: words[1] == "browser").rawValue)
     }
 
+case "--compare-versions":
+    // --compare-versions <tag> <current>: prints "newer" when the tag is a higher version than the running one, else "not newer".
+    guard arguments.count == 3 else { fail(SetupError("Usage: --compare-versions <tag> <current>")) }
+    print(isNewer(tag: arguments[1], than: arguments[2]) ? "newer" : "not newer")
+
+case "--check-release":
+    // --check-release <current>: reads GitHub's latest-release JSON from standard input. Prints "newer <version> <url>" followed by
+    // "note <line>" for each release note line, or "not newer", or "ignored" (a draft or pre-release). Never uses the network.
+    do {
+        guard arguments.count == 2 else { throw SetupError("Usage: --check-release <current version> < release.json") }
+        switch try checkRelease(FileHandle.standardInput.readDataToEndOfFile(), current: arguments[1]) {
+        case .newer(let release):
+            print("newer \(release.version) \(release.url.absoluteString)")
+            release.notes.forEach { print("note \($0)") }
+        case .notNewer: print("not newer")
+        case .ignored: print("ignored")
+        }
+    } catch { fail(error) }
+
 case "--describe-pull-failure":
     // Reads the output of a failed `docker compose pull` from standard input and prints the message the window would show.
     print(describePullFailure(String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)))

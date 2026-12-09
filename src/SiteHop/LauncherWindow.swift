@@ -311,6 +311,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
         DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
         watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
+        Updates.shared.start()
     }
 
     // MARK: Docker
@@ -353,11 +354,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         NSWorkspace.shared.open(requirementsURL)
     }
 
+    @objc private func checkForUpdates() { Updates.shared.checkAndTell() }
+
     private func installMenu() {
         let menu = NSMenu()
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = NSMenu()
         appMenuItem.submenu?.addItem(withTitle: "About SiteHop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let updates = appMenuItem.submenu?.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        updates?.target = self
         appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Import OpenVPN Profile…", action: #selector(chooseProfileFile), keyEquivalent: "o")
         appMenuItem.submenu?.addItem(withTitle: "Delete Profile…", action: #selector(deleteProfileClicked), keyEquivalent: "")
@@ -1524,6 +1529,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 }
                 self.finish(self.rulesFetched ? "\(browser.name) loaded the proxy rules." : "Waiting for \(browser.name) to load the rules…",
                             isError: false)
+                // After the first successful launch, ask once about automatic update checks.
+                DispatchQueue.main.async { Updates.shared.askAboutAutomaticChecks() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
                     guard let self, self.observedApp?.isTerminated == false, !self.rulesFetched, self.pacServer != nil else { return }
                     self.status.stringValue = mode == .usual
