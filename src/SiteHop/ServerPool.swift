@@ -360,7 +360,7 @@ func writeRuntimeConfig(profile: String, address: String? = nil) throws -> (fing
     let picked = address.flatMap { address in pool.servers.first { $0.address == address } }
         ?? Pool.choose(pool, domains: Settings.load(profile).domains)
     guard let server = picked else {
-        throw SetupError("No server is ticked for “\(profile)”. Tick at least one in Servers….")
+        throw SetupError("No server is ticked for “\(profile)”. Tick at least one in Settings → Advanced.")
     }
     pool.current = server.address
     try Pool.save(pool, profile)

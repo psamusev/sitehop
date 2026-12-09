@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 
 /// How one profile's tunnel is doing, as the menu bar icon sees it.
 enum ProfileHealth: String {
@@ -219,15 +218,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         open.target = self
         menu.addItem(open)
 
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: "")
+        settings.target = self
+        menu.addItem(settings)
+
         let login = NSMenuItem(title: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
         login.target = self
-        switch SMAppService.mainApp.status {
-        case .enabled: login.state = .on
-        case .requiresApproval:
-            login.state = .mixed
-            login.title = "Open at Login (approve in System Settings)"
-        default: break
-        }
+        login.state = LoginItem.state
+        if login.state == .mixed { login.title = "Open at Login (approve in System Settings)" }
         menu.addItem(login)
         menu.addItem(.separator())
 
@@ -262,6 +260,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func launchBrowser() { launcher.launchFromMenu() }
     @objc private func openWindow() { launcher.showWindow() }
+    @objc private func openSettings() { launcher.showSettings() }
 
     @objc private func showAbout() {
         NSApp.activate(ignoringOtherApps: true)
@@ -273,25 +272,5 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         NSApp.terminate(nil)
     }
 
-    /// Registers or removes SiteHop as a login item. It then also shows in System Settings → General → Login Items.
-    @objc private func toggleOpenAtLogin() {
-        let service = SMAppService.mainApp
-        do {
-            switch service.status {
-            case .enabled:
-                try service.unregister()
-            case .requiresApproval:
-                SMAppService.openSystemSettingsLoginItems()
-            default:
-                try service.register()
-                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-            }
-        } catch {
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = "Can’t change Open at Login"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
-        }
-    }
+    @objc private func toggleOpenAtLogin() { LoginItem.toggle() }
 }

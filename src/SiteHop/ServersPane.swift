@@ -1,16 +1,14 @@
 import AppKit
 
-/// A sheet listing a profile's servers with a tick for each and the last test result.
-final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+/// A VPN's servers with a tick for each and the last test result, shown in Settings → Advanced.
+final class ServersPane: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let profile: String
-    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420), styleMask: [.titled],
-                        backing: .buffered, defer: false)
+    let view = NSView()
     private weak var launcher: Launcher?
     private let table = NSTableView()
     private let info = NSTextField(wrappingLabelWithString: "")
     private let testAll = NSButton()
     private let testAgain = NSButton()
-    private let done = NSButton()
     private var pool = ServerPool()
     private let timeFormat: DateFormatter = {
         let format = DateFormatter()
@@ -24,14 +22,13 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         self.profile = profile
         self.launcher = launcher
         super.init()
-        let title = NSTextField(labelWithString: "Servers for \(profile)")
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        let explanation = NSTextField(wrappingLabelWithString: "The tunnel uses only ticked servers. Test All Servers checks each server only on domains it has no recent result for, then ticks those where every domain loads. Test Again checks every domain on every server.")
+        let explanation = NSTextField(wrappingLabelWithString: "SiteHop uses only ticked servers. Test All Servers checks each server on the sites it has no recent result for, then ticks those where every site loads. Test Again checks every site on every server.")
         explanation.textColor = .secondaryLabelColor
+        explanation.font = .systemFont(ofSize: 12)
         info.textColor = .secondaryLabelColor
         info.font = .systemFont(ofSize: 12)
 
-        for (identifier, heading, width) in [("use", "Use", 36.0), ("server", "Server", 170.0), ("result", "Last test", 380.0)] {
+        for (identifier, heading, width) in [("use", "Use", 36.0), ("server", "Server", 170.0), ("result", "Last test", 360.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
             column.title = heading
             column.width = width
@@ -54,30 +51,23 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         testAgain.bezelStyle = .rounded
         testAgain.target = self
         testAgain.action = #selector(runAgain)
-        done.title = "Done"
-        done.bezelStyle = .rounded
-        done.keyEquivalent = "\r"
-        done.target = self
-        done.action = #selector(close)
-        let buttons = NSStackView(views: [testAll, testAgain, NSView(), done])
+        let buttons = NSStackView(views: [testAll, testAgain, NSView()])
         buttons.distribution = .fill
 
-        let stack = NSStackView(views: [title, explanation, scroll, info, buttons])
+        let stack = NSStackView(views: [explanation, scroll, info, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        content.addSubview(stack)
-        panel.contentView = content
+        view.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -18),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: view.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             explanation.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 220),
+            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
             info.widthAnchor.constraint(equalTo: stack.widthAnchor),
             buttons.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
@@ -88,7 +78,7 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         table.reloadData()
         if !testing {
             let ticked = pool.servers.filter(\.enabled).count
-            showInfo("\(pool.servers.count) servers, \(ticked) ticked. In use: \(pool.current ?? "none").")
+            showInfo("\(pool.servers.count) server\(pool.servers.count == 1 ? "" : "s"), \(ticked) ticked. In use: \(pool.current ?? "none").")
         }
     }
 
@@ -120,10 +110,6 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             self?.reload()
             self?.showInfo(summary)
         })
-    }
-
-    @objc private func close() {
-        panel.sheetParent?.endSheet(panel)
     }
 
     @objc private func toggle(_ sender: NSButton) {
@@ -173,7 +159,7 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
                 parts.append("✗ \(failed.joined(separator: ", ")) failed · \(when)")
                 if !missing.isEmpty { parts.append("\(Self.names(missing)) not tested yet") }
             } else if missing.isEmpty && !domains.isEmpty {
-                parts.append("✓ Every domain loads · \(when)")
+                parts.append("✓ Every site loads · \(when)")
             } else if missing.count == domains.count {
                 parts.append("Not tested with this list · \(when)")
             } else {
