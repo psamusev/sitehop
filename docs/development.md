@@ -78,7 +78,7 @@ For an Intel Mac on macOS 13–26, build a universal app with `UNIVERSAL=1 ./bui
 npm test
 ```
 
-`npm test` runs `node --test 'tests/e2e/*.test.js'`; either works. These are end-to-end tests: they run the built app's command-line tools as a user would, and evaluate the PAC it writes as JavaScript, the way the browser does. They use `bin/SiteHop.app`, or the executable in `SITEHOP_BIN`. Each test sets `SITEHOP_DATA_DIR` to its own temporary folder, so it never touches your real profiles. Each test also sets `SITEHOP_DOCKER` to a path that doesn't exist, which makes the app behave as if no docker command were installed, so a test can never reach your real engine or its tunnels (set it to a docker executable to use that one instead). None needs Docker, a VPN profile or the network beyond resolving `localhost`.
+`npm test` runs `node --test 'tests/e2e/*.test.js'`; either works. These are end-to-end tests: they run the built app's command-line tools as a user would, and evaluate the PAC it writes as JavaScript, the way the browser does. They use `bin/SiteHop.app`, or the executable in `SITEHOP_BIN`. Each test sets `SITEHOP_DATA_DIR` to its own temporary folder, so it never touches your real profiles. `SITEHOP_DOCKER` makes the app use that file as its `docker` command, and nothing else, instead of searching the `PATH` and the usual folders; every test sets it to a path that doesn't exist, so a test can never reach your real engine or its tunnels, and the Docker check tests point it at a fake script. None needs Docker, a VPN profile or the network beyond resolving `localhost`.
 
 | Test file | Covers |
 | --- | --- |

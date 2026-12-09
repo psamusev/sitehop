@@ -49,31 +49,89 @@ func runCommand(_ executable: String, _ arguments: [String], timeout: TimeInterv
     return CommandResult(status: process.terminationStatus, output: output)
 }
 
-/// The docker command line tool, from any engine: Docker Desktop, OrbStack, Colima, Rancher Desktop or a remote host.
+/// The Requirements page, where the options for an engine are listed.
+let requirementsURL = URL(string: "https://github.com/psamusev/sitehop/blob/main/docs/requirements.md")!
+
+/// What every place that finds docker missing says, in the window and on the command line. Names no engine or product.
+let dockerMissingMessage = "SiteHop needs a Docker engine with its command line tool to run tunnels. The docker command can’t be found. Requirements lists the options."
+let composeMissingMessage = "SiteHop needs a Docker engine with its command line tool to run tunnels. The docker command line tool has no Compose plugin. Install Docker Compose v2 for your engine; Requirements lists the options."
+let composeOutdatedMessage = "SiteHop needs a Docker engine with its command line tool to run tunnels. The Compose plugin is too old: `docker compose up` has no --wait-timeout option. Update Docker Compose; Requirements lists the options."
+
+/// The docker command line tool, from any engine. Looked up on every call, so installing one needs no restart: only a
+/// path that still works is remembered. `SITEHOP_DOCKER` names the tool to use instead of searching (an empty or
+/// unusable value means none), which is how the tests run without Docker.
 /// Apps opened from Finder get a minimal PATH, so the user's login shell is asked when the usual folders don't have it.
-let dockerExecutable: String? = {
-    // Tests set SITEHOP_DOCKER to a path that doesn't exist, so they never reach a real engine.
+func findDocker() -> String? {
     if let override = ProcessInfo.processInfo.environment["SITEHOP_DOCKER"] {
         return FileManager.default.isExecutableFile(atPath: override) ? override : nil
     }
+    if let known = DockerLocation.shared.path, FileManager.default.isExecutableFile(atPath: known) { return known }
     let environmentPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
     let folders = environmentPath.split(separator: ":").map(String.init) + toolDirectories
-    if let found = folders.map({ $0 + "/docker" }).first(where: FileManager.default.isExecutableFile(atPath:)) {
-        return found
+    var found = folders.map({ $0 + "/docker" }).first(where: FileManager.default.isExecutableFile(atPath:))
+    if found == nil {
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        if let result = try? runCommand(shell, ["-l", "-c", "command -v docker"], timeout: 5), result.status == 0,
+           let path = result.output.split(whereSeparator: \.isNewline).last.map(String.init),
+           path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path) { found = path }
     }
-    let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-    guard let result = try? runCommand(shell, ["-l", "-c", "command -v docker"], timeout: 5), result.status == 0,
-          let path = result.output.split(whereSeparator: \.isNewline).last.map(String.init),
-          path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path) else { return nil }
-    return path
-}()
+    DockerLocation.shared.path = found
+    return found
+}
 
-/// `timeoutMessage` replaces the default "Docker did not respond" text when the command runs out of time.
+private final class DockerLocation: @unchecked Sendable {
+    static let shared = DockerLocation()
+    private let lock = NSLock()
+    private var stored: String?
+    var path: String? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
+enum DockerCheck {
+    case ok
+    /// The docker command or its Compose plugin is missing or too old; the text says which.
+    case problem(String)
+    /// The check itself failed, such as by running out of time. Neither blocks nor clears anything.
+    case unknown
+}
+
+private let passedCheck = NSLock()
+nonisolated(unsafe) private var passedAt: Date?
+
+/// Whether the docker command and its Compose plugin are fine. Doesn't ask whether the engine runs: SiteHop starts one
+/// only when a tunnel needs it. With `reuse`, a pass from the last minute counts, so starting many tunnels checks once.
+func dockerCheck(reuse: Bool = false) -> DockerCheck {
+    if reuse, passedCheck.withLock({ passedAt.map { Date().timeIntervalSince($0) < 60 } ?? false }) { return .ok }
+    guard findDocker() != nil else { return .problem(dockerMissingMessage) }
+    let result: DockerCheck
+    do {
+        let version = try dockerCommand(["compose", "version"], timeout: 15)
+        if version.status != 0 {
+            result = .problem(composeMissingMessage)
+        } else {
+            let help = try dockerCommand(["compose", "up", "--help"], timeout: 15)
+            if help.status != 0 { result = .problem(composeMissingMessage) }
+            else { result = help.output.contains("--wait-timeout") ? .ok : .problem(composeOutdatedMessage) }
+        }
+    } catch {
+        result = .unknown
+    }
+    passedCheck.withLock { if case .ok = result { passedAt = Date() } else { passedAt = nil } }
+    return result
+}
+
+/// The problem to report, or nil when the check passes or couldn't be made.
+func dockerProblem(reuse: Bool = false) -> String? {
+    if case .problem(let text) = dockerCheck(reuse: reuse) { return text }
+    return nil
+}
+
+/// `timeoutMessage` replaces the default "did not respond" text when the command runs out of time.
 func dockerCommand(_ arguments: [String], timeout: TimeInterval, environment: [String: String] = [:],
                    timeoutMessage: String? = nil) throws -> CommandResult {
-    guard let docker = dockerExecutable else {
-        throw SetupError("The docker command can’t be found. Install a Docker engine with its command line tool, such as Docker Desktop, OrbStack or Colima.")
-    }
+    guard let docker = findDocker() else { throw SetupError(dockerMissingMessage) }
     // Compose plugins and credential helpers often sit next to the docker binary.
     let folder = URL(fileURLWithPath: docker).deletingLastPathComponent().path
     var merged = environment
@@ -85,7 +143,7 @@ func dockerCommand(_ arguments: [String], timeout: TimeInterval, environment: [S
                               currentDirectory: FileManager.default.temporaryDirectory)
     } catch let error as SetupError where error.message.hasSuffix("did not respond in time.") {
         if let timeoutMessage { throw SetupError(timeoutMessage) }
-        throw SetupError("Docker did not respond in time. Check that your Docker engine is running and try again.")
+        throw SetupError("The docker command did not respond in time. Check that a Docker engine is running and try again.")
     }
 }
 
@@ -116,7 +174,7 @@ func waitForDockerEngine(openApp: Bool) throws {
         Thread.sleep(forTimeInterval: 1)
         if dockerEngineAnswers() { return }
     }
-    throw SetupError("The Docker engine isn’t running. Start it (Docker Desktop, OrbStack, Colima or another engine) so that `docker info` works, then try again.")
+    throw SetupError("A Docker engine isn’t running. Start one so that `docker info` works, then try again. Requirements lists the options.")
 }
 
 final class ResultBox<T>: @unchecked Sendable {

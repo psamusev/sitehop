@@ -59,6 +59,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private var pacServer: PACServer?
     private var rulesFetched = false
     private var serversSheet: ServersSheet?
+    /// Why docker or Compose can't run tunnels; nil when they can. Launch and Test All Servers wait for it to clear.
+    private(set) var dockerMissing: String?
+    private var dockerChecking = false
+    private var dockerCheckQueued = false
+    private let dockerBanner = NSStackView()
+    private let dockerBannerText = NSTextField(wrappingLabelWithString: "")
     private var watchTimer: Timer?
     private let timeFormat: DateFormatter = {
         let format = DateFormatter()
@@ -183,7 +189,18 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         row.alignment = .centerY
         row.spacing = 12
 
-        let stack = NSStackView(views: [title, description, profileRow, tunnelStatus, domainsLabel, scroll, overlapNote,
+        let installButton = NSButton(title: "How to Install", target: self, action: #selector(openRequirements))
+        installButton.bezelStyle = .rounded
+        let checkAgainButton = NSButton(title: "Check Again", target: self, action: #selector(checkDocker))
+        checkAgainButton.bezelStyle = .rounded
+        dockerBannerText.textColor = .systemOrange
+        dockerBannerText.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        [dockerBannerText, installButton, checkAgainButton].forEach(dockerBanner.addArrangedSubview)
+        dockerBanner.alignment = .centerY
+        dockerBanner.spacing = 10
+        dockerBanner.isHidden = true
+
+        let stack = NSStackView(views: [title, description, dockerBanner, profileRow, tunnelStatus, domainsLabel, scroll, overlapNote,
                                         checkResults, browserRow, note, row])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -203,6 +220,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 23),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -22),
             description.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            dockerBanner.widthAnchor.constraint(equalTo: stack.widthAnchor),
             profiles.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
             tunnelStatus.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -236,9 +254,53 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         // Keep what the status already says, such as the warning about a browser running without this session's rules.
         if !notices.isEmpty { status.stringValue = ([status.stringValue].filter { $0 != "Ready" } + notices).joined(separator: "\n") }
         startActiveTunnels()
+        // Installing docker and coming back works without a restart.
+        checkDocker()
+        NotificationCenter.default.addObserver(self, selector: #selector(checkDocker),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
         // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
         DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
         watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
+    }
+
+    // MARK: Docker
+
+    /// Looks for docker and its Compose plugin off the main thread, and shows or hides the banner.
+    @objc private func checkDocker() {
+        // A request during a check runs once more afterwards, so a result from before an install can't win.
+        guard !dockerChecking else { dockerCheckQueued = true; return }
+        dockerChecking = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = dockerCheck()
+            DispatchQueue.main.async { self?.dockerChecked(result) }
+        }
+    }
+
+    private func dockerChecked(_ result: DockerCheck) {
+        dockerChecking = false
+        if dockerCheckQueued { dockerCheckQueued = false; checkDocker(); return }
+        let problem: String?
+        switch result {
+        case .ok: problem = nil
+        case .problem(let text): problem = text
+        case .unknown: return   // The check couldn't be made; keep what the window shows.
+        }
+        let recovered = dockerMissing != nil && problem == nil
+        dockerMissing = problem
+        dockerBannerText.stringValue = problem ?? ""
+        dockerBanner.isHidden = problem == nil
+        updateLaunchEnabled()
+        serversSheet?.setTesting(serversSheet.map { run($0.profile).checking } ?? false)
+        // Tunnels that failed for want of docker start now.
+        if recovered, !quitting, !busy {
+            for run in activeRuns where !run.checking && !run.serverTesting {
+                if case .failed = run.tunnel.state { run.tunnel.start() }
+            }
+        }
+    }
+
+    @objc private func openRequirements() {
+        NSWorkspace.shared.open(requirementsURL)
     }
 
     private func installMenu() {
@@ -827,9 +889,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     /// Launch waits until every running tunnel has finished its domain check, so the browser starts on checked tunnels.
     private func updateLaunchEnabled() {
         let active = activeRuns
-        launch.isEnabled = !busy && selectedBrowser != nil && !active.isEmpty
+        launch.isEnabled = !busy && selectedBrowser != nil && !active.isEmpty && dockerMissing == nil
             && active.allSatisfy { !$0.checking && $0.checkFinished }
         launch.toolTip = launch.isEnabled ? nil
+            : dockerMissing != nil ? "Needs a Docker engine with its command line tool. See the message above."
             : active.isEmpty ? "Add domains to a profile first." : "Available once every domain check has finished."
     }
 
@@ -868,7 +931,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                                     completion: @escaping (String) -> Void) {
         if profile == selectedName, !applyEditor() { return }
         let run = self.run(profile)
-        guard !run.checking else { return }
+        guard !run.checking, dockerMissing == nil else { return }
         let domains = run.settings.domains
         guard !domains.isEmpty else { completion("Add domains to this profile first."); return }
         let addresses = Pool.load(profile).servers.map(\.address)

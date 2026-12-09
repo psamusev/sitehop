@@ -96,7 +96,8 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 
     func setTesting(_ testing: Bool) {
         self.testing = testing
-        testAll.isEnabled = !testing
+        testAll.isEnabled = !testing && launcher?.dockerMissing == nil
+        testAll.toolTip = launcher?.dockerMissing == nil ? nil : "Needs a Docker engine with its command line tool."
         table.isEnabled = !testing
     }
 
