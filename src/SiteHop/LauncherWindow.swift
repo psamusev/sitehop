@@ -720,6 +720,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     private func deleteProfile(_ name: String) {
+        if launchAfterCheck == name { launchAfterCheck = nil }
         setBusy(true)
         status.stringValue = "Deleting “\(name)”…"
         let run = self.run(name)
