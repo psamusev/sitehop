@@ -1,10 +1,17 @@
 import Foundation
 
+/// How long each try of a domain check waits for a site to answer. Each try waits longer than the one before, as
+/// Gluetun's own health checks do: a tunnel's first lookups are often slow, and a site that answers is fast either way.
+let domainCheckAttempts: [TimeInterval] = [10, 20]
+/// The same while testing servers, which tests one server after another: about 5 seconds, as tools that pick the
+/// fastest proxy use, and one longer try, so a site that never answers costs about 15 seconds per server.
+let serverTestAttempts: [TimeInterval] = [5, 10]
+
 /// A session through the proxy on `port`, or over the normal route when `port` is nil.
-func checkSession(port: Int?) -> URLSession {
+func checkSession(port: Int?, timeout: TimeInterval = domainCheckAttempts.max() ?? 20) -> URLSession {
     let configuration = URLSessionConfiguration.ephemeral
-    configuration.timeoutIntervalForRequest = 20
-    configuration.timeoutIntervalForResource = 30
+    configuration.timeoutIntervalForRequest = timeout
+    configuration.timeoutIntervalForResource = timeout * 1.5
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
     configuration.connectionProxyDictionary = port.map {
@@ -40,11 +47,11 @@ struct DomainReport {
     var downEverywhere: [String] = []
 }
 
-/// Checks the domains through the tunnel only and returns those that failed. Blocking.
-func checkDomainsBlocking(_ domains: [String], port: Int) -> [String] {
+/// Checks the domains through the tunnel only and returns those that failed. Blocking. Used by server tests.
+func checkDomainsBlocking(_ domains: [String], port: Int, attempts: [TimeInterval] = serverTestAttempts) -> [String] {
     let done = DispatchSemaphore(value: 0)
     var failed: [String] = []
-    checkDomains(domains, port: port, direct: false) { report in
+    checkDomains(domains, port: port, direct: false, attempts: attempts) { report in
         failed = report.failed
         done.signal()
     }
@@ -53,8 +60,11 @@ func checkDomainsBlocking(_ domains: [String], port: Int) -> [String] {
 }
 
 /// Loads https://<domain>/ through the tunnel and, when `direct` is set, over the normal route too.
-func checkDomains(_ domains: [String], port: Int, direct: Bool = true, completion: @escaping (DomainReport) -> Void) {
-    let sessions = (tunnel: checkSession(port: port), direct: checkSession(port: nil))
+/// Each entry of `attempts` is one try through the tunnel and how long it waits; the normal route gets one try with the last.
+func checkDomains(_ domains: [String], port: Int, direct: Bool = true, attempts: [TimeInterval] = domainCheckAttempts,
+                  completion: @escaping (DomainReport) -> Void) {
+    let longest = attempts.max() ?? 20
+    let sessions = (tunnel: checkSession(port: port, timeout: longest), direct: checkSession(port: nil, timeout: longest))
     let lock = NSLock()
     var results: [String: (tunnel: Result<Int, Error>?, direct: Result<Int, Error>?)] = [:]
     let group = DispatchGroup()
@@ -63,13 +73,13 @@ func checkDomains(_ domains: [String], port: Int, direct: Bool = true, completio
         guard let url = URL(string: "https://\(domain)/") else { continue }
         for viaTunnel in direct ? [true, false] : [true] {
             group.enter()
-            var request = URLRequest(url: url)
-            request.setValue("text/html,*/*", forHTTPHeaderField: "Accept")
             let session = viaTunnel ? sessions.tunnel : sessions.direct
-            // VPN exits are sometimes slow to answer the first request, so a failure gets one retry.
-            func attempt(_ remaining: Int) {
+            let tries = viaTunnel ? attempts : [longest]
+            func attempt(_ index: Int) {
+                var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: tries[index])
+                request.setValue("text/html,*/*", forHTTPHeaderField: "Accept")
                 session.dataTask(with: request) { _, response, error in
-                    if error != nil, remaining > 0 { attempt(remaining - 1); return }
+                    if error != nil, index + 1 < tries.count { attempt(index + 1); return }
                     let result: Result<Int, Error> = error.map { .failure($0) }
                         ?? .success((response as? HTTPURLResponse)?.statusCode ?? 0)
                     lock.lock()
@@ -79,7 +89,7 @@ func checkDomains(_ domains: [String], port: Int, direct: Bool = true, completio
                     group.leave()
                 }.resume()
             }
-            attempt(viaTunnel ? 1 : 0)
+            attempt(0)
         }
     }
 

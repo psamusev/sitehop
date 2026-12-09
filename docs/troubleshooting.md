@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Responses through a VPN exit can take 10 seconds or more and occasionally time out. The domain check allows 20 seconds per request and retries a failed tunnel request once. A ✗ that clears on a second **Check Domains** run is slowness at the exit, not a configuration problem. A ✗ that persists while the direct route works means that site doesn't load through this exit.
+Responses through a VPN exit can take 10 seconds or more and occasionally time out. The domain check waits 10 seconds for a site and, through the tunnel, tries a site that didn't answer once more for 20 seconds. Server tests (switching servers and **Test All Servers**) go through one server after another, so they wait 5 seconds and then 10: a site that never answers costs about 15 seconds per server. A ✗ that clears on a second **Check Domains** run is slowness at the exit, not a configuration problem. A ✗ that persists while the direct route works means that site doesn't load through this exit.
 
 To compare by hand (use the profile's port from `--list-profiles`):
 
