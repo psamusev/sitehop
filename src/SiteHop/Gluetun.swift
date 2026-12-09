@@ -67,13 +67,18 @@ enum TunnelLock {
     }
 }
 
-func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool = false) throws {
-    try TunnelLock.hold(profile) { try startGluetunLocked(profile: profile, address: address, openEngineApp: openEngineApp) }
+/// `progress` hears about slow steps, such as the first download of the tunnel image, from the calling thread.
+func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool = false,
+                  progress: ((String) -> Void)? = nil) throws {
+    try TunnelLock.hold(profile) {
+        try startGluetunLocked(profile: profile, address: address, openEngineApp: openEngineApp, progress: progress)
+    }
 }
 
-func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool) throws {
+func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?) throws {
     var (compose, environment) = try composeArguments(profile: profile)
     try waitForDockerEngine(openApp: openEngineApp)
+    try ensureTunnelImage(compose: compose, environment: environment, progress: progress)
     let port = Settings.load(profile).port
 
     // A running container is kept only when its label shows it started with this exact config.
@@ -94,6 +99,78 @@ func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool) 
     guard published.status == 0, published.output.trimmingCharacters(in: .whitespacesAndNewlines) == "127.0.0.1:\(port)" else {
         throw SetupError("Gluetun’s local proxy is unavailable at 127.0.0.1:\(port).")
     }
+}
+
+/// The image the Compose file runs, read from its `image:` line.
+func tunnelImageName() throws -> String {
+    let text = try String(contentsOf: composeFile(), encoding: .utf8)
+    for line in text.split(whereSeparator: \.isNewline) {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("image:") {
+            let name = trimmed.dropFirst("image:".count).trimmingCharacters(in: .whitespaces)
+            if !name.isEmpty { return name }
+        }
+    }
+    throw SetupError("The app’s Gluetun configuration names no image. Rebuild it with build.sh.")
+}
+
+/// Why a `docker compose pull` failed, in words for the user, with a pointer to the Troubleshooting page.
+func describePullFailure(_ output: String) -> String {
+    let text = output.lowercased()
+    let refused = ["denied", "unauthorized", "toomanyrequests", "too many requests", "rate limit", "forbidden", "429", "403"]
+    let offline = ["no such host", "dial tcp", "i/o timeout", "network is unreachable", "temporary failure in name resolution",
+                   "could not resolve", "no route to host", "connection refused", "connection reset", "tls handshake timeout",
+                   "context deadline exceeded", "server misbehaving", "eof"]
+    let advice = "See “The tunnel software doesn’t download” in Troubleshooting."
+    if refused.contains(where: text.contains) {
+        return "The registry refused the download of the tunnel software (Docker Hub limits or denies some requests). \(advice)"
+    }
+    if offline.contains(where: text.contains) {
+        return "The tunnel software couldn’t be downloaded: no internet connection, or the registry can’t be reached. \(advice)"
+    }
+    let detail = output.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+    return "The tunnel software couldn’t be downloaded. \(detail) \(advice)"
+}
+
+/// Downloads the Gluetun image as its own step, with a longer limit than `up`, when the engine doesn't have it yet.
+func ensureTunnelImage(compose: [String], environment: [String: String], progress: ((String) -> Void)?) throws {
+    let image = try tunnelImageName()
+    if try dockerCommand(["image", "inspect", "--format", "{{.Id}}", image], timeout: 15).status == 0 { return }
+    progress?("Downloading the tunnel software (first start only)…")
+    let pull = try dockerCommand(compose + ["pull", gluetunService], timeout: 600, environment: environment)
+    guard pull.status == 0 else { throw SetupError(describePullFailure(pull.output)) }
+}
+
+/// The leftover tunnel projects to remove: those the engine lists as `sitehop-…` that no profile with domains owns.
+func leftoverTunnelProjects(listed: [String], keep: Set<String>) -> [String] {
+    Array(Set(listed.filter { $0.hasPrefix("sitehop-") && !keep.contains($0) })).sorted()
+}
+
+/// The Compose projects of the profiles that have domains.
+func neededTunnelProjects() -> Set<String> {
+    Set(ProfileStore.names().filter { !Settings.load($0).domains.isEmpty }.map(composeProject))
+}
+
+/// Removes one tunnel project, whether or not an imported profile still exists for it. Compose finds the project's
+/// containers and network by their labels, so this works for projects an earlier session or a deleted profile left.
+func removeTunnelProject(_ project: String) throws {
+    let result = try dockerCommand(["compose", "-p", project, "down", "--timeout", "10"], timeout: 45)
+    guard result.status == 0 else {
+        throw SetupError("The tunnel \(project) did not stop. \(result.output.split(whereSeparator: \.isNewline).last ?? "")")
+    }
+}
+
+/// Removes tunnels that nothing owns any more (after a crash, a force quit or a deleted profile), when the engine is
+/// already running; never starts the engine. Returns the projects removed. Blocking.
+@discardableResult
+func cleanUpLeftoverTunnels() -> [String] {
+    guard dockerEngineAnswers(),
+          let listing = try? dockerCommand(["compose", "ls", "--all", "--filter", "name=sitehop-", "--format", "json"], timeout: 20),
+          listing.status == 0,
+          let data = listing.output.data(using: .utf8),
+          let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+    let leftovers = leftoverTunnelProjects(listed: rows.compactMap { $0["Name"] as? String }, keep: neededTunnelProjects())
+    return leftovers.filter { (try? removeTunnelProject($0)) != nil }
 }
 
 func stopGluetun(profile: String) throws {

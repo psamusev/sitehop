@@ -17,6 +17,8 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 - A re-check of every running tunnel every 10 minutes, and each tunnel's exit address and place.
 - Launch the browser with your usual profile (tabs restored) or a separate SiteHop profile with its own logins.
 - On quit, an offer to restart or quit the browser so it doesn't keep SiteHop's rules, and removal of every container and network.
+- The tunnel software downloads as its own step on the first start, with a longer limit and a status line, and a failed download says whether the connection or the registry is at fault.
+- Tunnels left running after a crash or force quit are removed the next time SiteHop starts with the engine running. Tunnels no longer restart by themselves.
 - Command-line tools for scripting and diagnosing tunnels.
 
 [Unreleased]: https://github.com/psamusev/sitehop/commits/main

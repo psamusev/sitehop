@@ -228,6 +228,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         }
         updateBrowserTexts()
         startActiveTunnels()
+        // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
+        DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
         watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
     }
 
@@ -440,7 +442,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
                     line = "○ \(name): stopped"
                     color = .secondaryLabelColor
                 case .starting:
-                    line = "◌ \(name): \(run.serverTesting ? "testing servers" : "starting") on port \(port)…"
+                    line = run.tunnel.note.map { "◌ \(name): \($0)" }
+                        ?? "◌ \(name): \(run.serverTesting ? "testing servers" : "starting") on port \(port)…"
                     color = .secondaryLabelColor
                 case .ready:
                     var parts = ["● \(name): ready on port \(port)"]
