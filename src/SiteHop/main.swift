@@ -266,6 +266,17 @@ case "--print-leftover-tunnels":
     while let line = readLine() { listed.append(line.trimmingCharacters(in: .whitespaces)) }
     leftoverTunnelProjects(listed: listed, keep: neededTunnelProjects()).forEach { print($0) }
 
+case "--overall-state":
+    // Reads one profile health per line (off, stopped, working, ok, failing) and prints the menu bar icon's state.
+    var healths: [ProfileHealth] = []
+    while let line = readLine() {
+        let word = line.trimmingCharacters(in: .whitespaces)
+        if word.isEmpty { continue }
+        guard let health = ProfileHealth(rawValue: word) else { fail(SetupError("Unknown health “\(word)”.")) }
+        healths.append(health)
+    }
+    print(overallState(healths).rawValue)
+
 case "--describe-pull-failure":
     // Reads the output of a failed `docker compose pull` from standard input and prints the message the window would show.
     print(describePullFailure(String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)))
@@ -287,7 +298,8 @@ case "--stop-backend":
 default:
     let app = NSApplication.shared
     let launcher = Launcher()
-    app.setActivationPolicy(.regular)
+    // A menu bar app: no Dock icon (LSUIElement in Info.plist says the same).
+    app.setActivationPolicy(.accessory)
     app.delegate = launcher
     app.run()
 }

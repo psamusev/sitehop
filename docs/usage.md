@@ -2,6 +2,29 @@
 
 The window, step by step. The [README](../README.md#get-started) has the short version.
 
+SiteHop lives in the menu bar, like most VPN apps: an icon at the top right of the screen and no Dock icon. The window is for importing profiles, editing domain lists and choosing the browser. It opens the first time you start SiteHop and whenever there are no profiles; after that SiteHop starts in the menu bar with its tunnels running, and you open the window from the menu.
+
+**The menu bar icon** shows the state of all profiles together:
+
+| Colour | Meaning |
+| --- | --- |
+| Green | Every running tunnel works: its domains load through it. |
+| Orange | A tunnel is starting, its domains are being checked, or servers are being switched. Orange wins while anything is in progress. |
+| Red | A site fails or a tunnel didn't start. |
+| Grey | Nothing runs: no profile has domains. |
+
+**The menu** lists each profile with its state, exit place and server, then offers:
+
+- **Check Domains** checks every profile that has domains, as the window's button does.
+- **Switch Server** leaves the server in use for the next ticked server that loads every domain (the same switching that happens by itself when a site fails). With several profiles it lists them.
+- **Launch Browser** / **Relaunch Browser** does what the window's button does, and is available under the same conditions. If the launch fails, the window opens with the message.
+- **Open SiteHop…** brings the window to the front.
+- **Open at Login** starts SiteHop when you log in. It uses the system's login items, so it also shows, and can be switched off, in System Settings → General → Login Items. A checkmark means it is on. If macOS asks for approval, the item says so and opens Login Items. Moving SiteHop to the Applications folder first is the most reliable way to keep the login item working.
+- **About SiteHop** shows the version; include it in bug reports.
+- **Quit SiteHop** stops the tunnels and asks about the browser, as described in step 13.
+
+Closing the window leaves SiteHop running in the menu bar; quit it from the menu (or **⌘Q** while the window is in front). While the window is in front, the usual shortcuts work: **⌘C**, **⌘V**, **⌘X**, **⌘A** and **⌘Z** in the domain list, **⌘W** to close the window and **⌘M** to minimise it.
+
 1. Check the [requirements](requirements.md) and keep your usual network connection up.
 2. Open SiteHop: from your Applications folder when you downloaded a release (see [Get started](../README.md#get-started)), or `bin/SiteHop.app` when you [built it yourself](development.md#run-from-source). Click **Import…** (or **⌘O**) and choose an `.ovpn` file or a provider's `.zip`. Enter the username and password if the provider uses them. If the zip holds several profiles, pick one. Import more profiles the same way; each gets the next free port. SiteHop doesn't edit a profile: to change its credentials or other settings, import the profile again under the same name. That replaces what the provider supplied and keeps the profile's domains and port.
 3. Choose a profile in **VPN profile** and type its domains, one per line. A new profile starts with no domains, and a profile with no domains is off and has no tunnel. The orange note under the list warns about domains another profile lists too, and says which profile carries them.
@@ -26,7 +49,7 @@ The window, step by step. The [README](../README.md#get-started) has the short v
 10. Look for **… loaded the proxy rules** after opening a page. This means the browser fetched the PAC; the domain check is the evidence that the tunnels work.
 11. While the launcher runs, it checks every running tunnel again every 10 minutes, with every domain. A domain that fails is handled as in step 6, except when it doesn't answer over the normal route either: then the site is probably down, the server stays, and an orange note says so. A tunnel that failed to start is retried at the same interval. A server switch restarts only that profile's container on the same port, so the browser keeps working without a relaunch.
 12. Browsers read proxy settings only at startup, so applying changed lists, profiles or browser needs **Relaunch**, which quits that browser first. A browser started earlier from here is quit as well, since its rules end with the new launch.
-13. Keep the launcher running while you browse. Closing the window leaves it running. Quitting it removes every Gluetun container and its network with `docker compose down`. The Gluetun image stays, so the next start is quick. Turning a profile off (emptying its list) removes its container the same way.
+13. Keep the launcher running while you browse. Closing the window leaves it running in the menu bar. Quitting it removes every Gluetun container and its network with `docker compose down`. The Gluetun image stays, so the next start is quick. Turning a profile off (emptying its list) removes its container the same way.
 
     If a browser started from SiteHop is still open, SiteHop asks about it first. That browser keeps SiteHop's rules until it restarts, so once the tunnels stop, the listed sites stop loading in it. Nothing else was changed, so a restart without the rules is all it takes to return to normal.
     - **Usual profile:** **Restart *browser*** (the default) quits it and reopens it normally with your tabs. **Quit *browser*** closes it. **Leave It Running** keeps it as it is, and the listed sites stay broken there until you restart it yourself.

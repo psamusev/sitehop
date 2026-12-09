@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 /// rarely enough not to add noticeable traffic.
 let watchInterval: TimeInterval = 10 * 60
 
+/// Set once the window has been shown at a start, so later starts begin in the menu bar only.
+let windowShownKey = "WindowShown"
+
 /// One profile's tunnel and the state of its domain check. Main thread only.
 final class ProfileRun {
     let name: String
@@ -75,6 +78,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private let dockerBanner = NSStackView()
     private let dockerBannerText = NSTextField(wrappingLabelWithString: "")
     private var watchTimer: Timer?
+    /// The icon in the menu bar and its menu; SiteHop has no Dock icon.
+    private var statusMenu: StatusMenu?
+    /// Set when a launch was started from the menu, so a failure shows the window where the message is.
+    private var launchedFromMenu = false
     private let timeFormat: DateFormatter = {
         let format = DateFormatter()
         format.timeStyle = .short
@@ -257,8 +264,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         Settings.ensure()
         reloadProfiles()
         selectProfile(ProfileStore.selected)
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        statusMenu = StatusMenu(launcher: self)
+        // The window opens on the first start and when there is nothing to run yet; otherwise SiteHop stays in the menu bar.
+        if ProfileStore.names().isEmpty || !UserDefaults.standard.bool(forKey: windowShownKey) {
+            UserDefaults.standard.set(true, forKey: windowShownKey)
+            showWindow()
+        }
         if let browser = browsers.first(where: { $0.runningSeparate() != nil }), let leftover = browser.runningSeparate() {
             // Its PAC server ended with the previous launcher session, so its rules no longer load.
             observedApp = leftover
@@ -326,6 +337,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         let menu = NSMenu()
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = NSMenu()
+        appMenuItem.submenu?.addItem(withTitle: "About SiteHop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Import OpenVPN Profile…", action: #selector(chooseProfileFile), keyEquivalent: "o")
         appMenuItem.submenu?.addItem(withTitle: "Delete Profile…", action: #selector(deleteProfileClicked), keyEquivalent: "")
         appMenuItem.submenu?.addItem(.separator())
@@ -340,13 +353,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         let editItem = NSMenuItem()
         editItem.submenu = edit
         menu.addItem(editItem)
+        // Without a Dock icon the menus show only while the window is in front, but the shortcuts must work there.
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let windowItem = NSMenuItem()
+        windowItem.submenu = windowMenu
+        menu.addItem(windowItem)
+        NSApp.windowsMenu = windowMenu
         NSApp.mainMenu = menu
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { window.makeKeyAndOrderFront(nil) }
+        if !flag { showWindow() }
         return true
     }
 
@@ -403,7 +424,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         }
         choices.forEach { alert.addButton(withTitle: $0.title) }
         alert.addButton(withTitle: "Cancel")
-        if !window.isVisible { window.makeKeyAndOrderFront(nil) }
+        showWindow()
         alert.beginSheetModal(for: window) { response in
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             if choices.indices.contains(index) { choices[index].action() }
@@ -594,6 +615,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
 
     /// One line per profile: its tunnel, port, server and exit.
     private func showTunnelStates() {
+        statusMenu?.refresh()
         guard !quitting else { return }
         let names = ProfileStore.names()
         guard !names.isEmpty else {
@@ -853,6 +875,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     private func showError(_ title: String, _ error: Error) {
+        showWindow()
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = error.localizedDescription
@@ -955,17 +978,29 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         serversSheet?.reload()
     }
 
+    /// Switch Server in the menu: leaves the server in use for the next ticked one that loads every domain.
+    func switchServerNow(_ name: String) {
+        guard ProfileStore.names().contains(name) else { return }
+        let run = self.run(name)
+        guard run.isActive, !run.checking, !run.serverTesting, !busy, dockerMissing == nil else { return }
+        setChecking(run, true)
+        switchServer(run, domains: run.settings.domains, failed: [], shown: [])
+    }
+
+    /// With no `failed` domains, the switch was asked for rather than caused by a failure.
     private func switchServer(_ run: ProfileRun, domains: [String], failed: [String], shown: [String]) {
         let pool = Pool.load(run.name)
         let from = pool.current ?? "the current server"
         let candidates = Pool.alternatives(pool, domains: domains)
-        let reason = "\(failed.joined(separator: ", ")) \(failed.count == 1 ? "fails" : "fail") on server \(from)."
+        let reason = failed.isEmpty ? "you asked to switch away from server \(from)."
+            : "\(failed.joined(separator: ", ")) \(failed.count == 1 ? "fails" : "fail") on server \(from)."
         guard !candidates.isEmpty else {
             setChecking(run, false)
             show(run, shown + ["No other ticked server to try. Open Servers… to test or tick more."])
             return
         }
-        var log = ["✗ \(reason) Switching servers…"]
+        let lead = failed.isEmpty ? "" : "✗ \(reason) "
+        var log = [failed.isEmpty ? "Switching away from server \(from)…" : "✗ \(reason) Switching servers…"]
         show(run, log)
         run.serverTesting = true
         showTunnelStates()
@@ -989,11 +1024,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             let current = Pool.load(run.name).current ?? "?"
             let note: String
             if let failure {
-                note = "✗ \(reason) No ticked server worked, and the tunnel didn’t restart: \(failure)"
+                note = "\(lead)No ticked server worked, and the tunnel didn’t restart: \(failure)"
             } else if let passed {
                 note = "Switched from server \(from) to \(passed.address) because \(reason.prefix(1).lowercased() + reason.dropFirst())"
             } else {
-                note = "✗ \(reason) No other ticked server loads every domain; using \(current)."
+                note = "\(lead)No other ticked server loads every domain; using \(current)."
             }
             self.runDomainCheck(run, allowSwitch: false, note: note)
         })
@@ -1045,6 +1080,67 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             default: break
             }
         }
+    }
+
+    // MARK: Menu bar
+
+    /// How a profile's tunnel is doing, with the words the menu shows for it.
+    private func health(_ run: ProfileRun) -> (ProfileHealth, String) {
+        guard run.isActive else { return (.off, "off, no domains") }
+        switch run.tunnel.state {
+        case .idle: return (.stopped, "stopped")
+        case .failed: return (.failing, "tunnel failed")
+        case .starting:
+            return (.working, run.serverTesting ? "switching servers…" : "starting…")
+        case .ready:
+            if run.serverTesting { return (.working, "switching servers…") }
+            if run.checking { return (.working, "checking domains…") }
+            let failures = run.results.components(separatedBy: "\n").filter { $0.hasPrefix("✗") }.count
+            if failures > 0 { return (.failing, "\(failures) domain\(failures == 1 ? "" : "s") fail") }
+            return run.checkFinished ? (.ok, "all domains load") : (.working, "waiting for the check…")
+        }
+    }
+
+    /// Every profile as the menu shows it, in profile order.
+    func statusProfiles() -> [StatusProfile] {
+        ProfileStore.names().map { name in
+            let run = self.run(name)
+            let (state, text) = health(run)
+            let running = state != .off && state != .stopped
+            // The exit reads "203.0.113.7 · Frankfurt, DE"; the menu shows the place.
+            let place = run.tunnel.isReady ? run.exit?.components(separatedBy: " · ").last : nil
+            let idle = !run.checking && !run.serverTesting && !busy && !quitting
+            return StatusProfile(name: name, health: state, state: text, exitPlace: place == "unknown" ? nil : place,
+                                 server: running ? Pool.load(name).current : nil,
+                                 canCheck: state != .off && idle, canSwitch: running && idle && dockerMissing == nil)
+        }
+    }
+
+    var statusLaunchTitle: String { launch.title }
+    var statusLaunchEnabled: Bool { launch.isEnabled }
+
+    /// Brings the window to the front, also from the menu bar.
+    func showWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Check Domains in the menu: every profile that has domains, with the list as saved.
+    func checkAllDomains() {
+        launchAfterCheck = nil
+        if window.isVisible, !applyEditor() { return }
+        for run in activeRuns where !run.checking && !run.serverTesting {
+            runDomainCheck(run, full: false)
+        }
+    }
+
+    /// Launch or Relaunch Browser in the menu: the same as the window's button.
+    func launchFromMenu() {
+        guard launch.isEnabled else { return }
+        launchedFromMenu = true
+        beginLaunch()
+        // A launch that went ahead ends in `finish`; one that waits for a check keeps the flag until then.
+        if !busy && launchAfterCheck == nil { launchedFromMenu = false }
     }
 
     // MARK: Servers
@@ -1320,7 +1416,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                     self.finish(error.localizedDescription)
                     return
                 }
-                self.finish(self.rulesFetched ? "\(browser.name) loaded the proxy rules." : "Waiting for \(browser.name) to load the rules…")
+                self.finish(self.rulesFetched ? "\(browser.name) loaded the proxy rules." : "Waiting for \(browser.name) to load the rules…",
+                            isError: false)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
                     guard let self, self.observedApp?.isTerminated == false, !self.rulesFetched, self.pacServer != nil else { return }
                     self.status.stringValue = mode == .usual
@@ -1331,8 +1428,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         }
     }
 
-    private func finish(_ message: String) {
+    /// Ends a launch. A failure shows the window if the launch came from the menu, because the message is there.
+    private func finish(_ message: String, isError: Bool = true) {
         setBusy(false)
         status.stringValue = message
+        if isError, launchedFromMenu, !window.isVisible { showWindow() }
+        launchedFromMenu = false
     }
 }
