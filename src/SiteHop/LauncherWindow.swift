@@ -34,6 +34,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                                   backing: .buffered, defer: false)
     private let editor = NSTextView()
     private let domainsLabel = NSTextField(labelWithString: "Domains")
+    /// Next to the domains label: what the editor changes and what still needs a check.
+    private let pendingLabel = NSTextField(labelWithString: "")
+    /// Says that the running browser still has old rules. Not the status line, so other messages don't replace it.
+    private let relaunchNote = NSTextField(wrappingLabelWithString: "")
     private let launch = NSButton()
     private let status = NSTextField(wrappingLabelWithString: "")
     private let profiles = NSPopUpButton()
@@ -58,6 +62,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private var observedMode: BrowserMode?
     private var pacServer: PACServer?
     private var rulesFetched = false
+    /// The routes the browser started from here was launched with, while it runs; nil otherwise.
+    private var launchedRoutes: [Route]?
+    private var launchingRoutes: [Route] = []
     private var serversSheet: ServersSheet?
     /// Why docker or Compose can't run tunnels; nil when they can. Launch and Test All Servers wait for it to clear.
     private(set) var dockerMissing: String?
@@ -149,6 +156,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         editor.textContainer?.widthTracksTextView = true
         editor.delegate = self
         scroll.documentView = editor
+        pendingLabel.font = .systemFont(ofSize: 12)
+        pendingLabel.textColor = .systemOrange
+        let domainsRow = NSStackView(views: [domainsLabel, pendingLabel])
+        domainsRow.alignment = .firstBaseline
+        domainsRow.spacing = 10
+        relaunchNote.font = .systemFont(ofSize: 12)
+        relaunchNote.textColor = .systemOrange
+        relaunchNote.isHidden = true
         overlapNote.font = .systemFont(ofSize: 12)
         overlapNote.textColor = .systemOrange
         overlapNote.isHidden = true
@@ -200,8 +215,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         dockerBanner.spacing = 10
         dockerBanner.isHidden = true
 
-        let stack = NSStackView(views: [title, description, dockerBanner, profileRow, tunnelStatus, domainsLabel, scroll, overlapNote,
-                                        checkResults, browserRow, note, row])
+        let stack = NSStackView(views: [title, description, dockerBanner, profileRow, tunnelStatus, domainsRow, scroll, overlapNote,
+                                        checkResults, browserRow, note, relaunchNote, row])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -209,7 +224,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         stack.setCustomSpacing(6, after: profileRow)
         stack.setCustomSpacing(20, after: tunnelStatus)
         stack.setCustomSpacing(6, after: scroll)
-        stack.setCustomSpacing(20, after: note)
+        stack.setCustomSpacing(8, after: note)
+        stack.setCustomSpacing(20, after: relaunchNote)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
         content.addSubview(stack)
@@ -229,6 +245,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             checkResults.widthAnchor.constraint(equalTo: stack.widthAnchor),
             browserPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 150),
             note.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            relaunchNote.widthAnchor.constraint(equalTo: stack.widthAnchor),
             row.widthAnchor.constraint(equalTo: stack.widthAnchor),
             launch.widthAnchor.constraint(greaterThanOrEqualToConstant: 140)
         ])
@@ -403,8 +420,69 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
 
     func textDidChange(_ notification: Notification) {
         showOverlaps()
-        guard !busy else { return }
-        status.stringValue = "Changes apply when you check the domains or launch the browser."
+        updatePending()
+        updateDefaultButton()
+    }
+
+    /// Next to "Domains for <profile>": what the editor adds or removes before it is saved, then which domains
+    /// have no result on the server in use yet. Empty when everything is saved and checked.
+    private func updatePending() {
+        guard let name = selectedName else { pendingLabel.stringValue = ""; return }
+        do {
+            let domains = try parseDomains(editor.string, allowEmpty: true)
+            let saved = Settings.load(name).domains
+            let change = DomainChange(from: saved, to: domains)
+            if let summary = change.summary {
+                pendingLabel.stringValue = summary + (change.added.isEmpty ? ", not saved yet" : ", not checked yet")
+                return
+            }
+            let run = self.run(name)
+            let waiting = run.isActive ? Pool.uncheckedDomains(name, saved).count : 0
+            pendingLabel.stringValue = waiting == 0 ? ""
+                : run.checking ? "checking \(waiting) domain\(waiting == 1 ? "" : "s")…"
+                : "\(waiting) domain\(waiting == 1 ? "" : "s") not checked yet"
+        } catch {
+            pendingLabel.stringValue = "not saved: the list isn’t valid yet"
+        }
+    }
+
+    /// Return does the next step: Check Domains while the list is unsaved or unchecked, otherwise Launch or Relaunch.
+    private func updateDefaultButton() {
+        var needsCheck = false
+        if selectedName != nil {
+            needsCheck = !pendingLabel.stringValue.isEmpty && !(selectedRun?.checking ?? false)
+                || selectedRun.map { $0.isActive && !$0.checking && !$0.checkFinished } == true
+        }
+        let checkFirst = needsCheck && checkButton.isEnabled
+        checkButton.keyEquivalent = checkFirst ? "\r" : ""
+        launch.keyEquivalent = checkFirst ? "" : "\r"
+    }
+
+    /// The domains the browser started from here doesn't route yet, and those it still routes that are no longer listed.
+    private func routeChange() -> DomainChange? {
+        guard let launched = launchedRoutes, observedApp?.isTerminated == false else { return nil }
+        let now = routes(Settings.active())
+        let change = DomainChange(from: launched.map { "\($0.domain)@\($0.port)" }, to: now.map { "\($0.domain)@\($0.port)" })
+        guard !change.isEmpty else { return nil }
+        // A moved port counts as a change of that domain.
+        let strip = { (items: [String]) in items.map { String($0.split(separator: "@")[0]) } }
+        return DomainChange(added: strip(change.added), removed: strip(change.removed))
+    }
+
+    private func updateRelaunchNote() {
+        guard let change = routeChange(), let browser = observedBrowser else {
+            relaunchNote.isHidden = true
+            return
+        }
+        var parts: [String] = []
+        let onlyAdded = change.added.filter { !change.removed.contains($0) }
+        let onlyRemoved = change.removed.filter { !change.added.contains($0) }
+        let moved = change.added.filter { change.removed.contains($0) }
+        if !onlyAdded.isEmpty { parts.append("\(listDomains(onlyAdded)) \(onlyAdded.count == 1 ? "isn’t" : "aren’t") routed yet") }
+        if !onlyRemoved.isEmpty { parts.append("\(listDomains(onlyRemoved)) \(onlyRemoved.count == 1 ? "is" : "are") still routed") }
+        if !moved.isEmpty { parts.append("\(listDomains(moved)) still \(moved.count == 1 ? "goes" : "go") through the old tunnel port") }
+        relaunchNote.stringValue = "\(browser.name) still uses the old list: \(parts.joined(separator: "; ")). Relaunch it to apply."
+        relaunchNote.isHidden = false
     }
 
     // MARK: Profiles
@@ -443,6 +521,19 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         updateCheckButton()
     }
 
+    /// Lines for the check area: each domain's stored result on the server in use, and `checking` ones as pending.
+    private func storedLines(_ run: ProfileRun, _ domains: [String], checking: Set<String> = []) -> [String] {
+        let pool = Pool.load(run.name)
+        let server = pool.servers.first { $0.address == pool.current }
+        return domains.map { domain in
+            if checking.contains(domain) { return "◌ \(domain): checking…" }
+            guard let result = server?.results[domain] else { return "… \(domain): not checked yet" }
+            let when = timeFormat.string(from: result.at)
+            return result.ok ? "✓ \(domain): loads through the tunnel (checked \(when))"
+                : "✗ \(domain): didn’t load through the tunnel (checked \(when))"
+        }
+    }
+
     /// Saves the editor's domains for the selected profile and starts or stops its tunnel to match.
     /// Returns false, after showing why, when the list is invalid.
     @discardableResult
@@ -462,9 +553,18 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         guard settings.domains != domains else { return }
         settings.domains = domains
         try Settings.save(settings, name)
-        // Server results are kept per domain list, so the old check no longer applies.
-        run(name).checkFinished = false
-        if !quitting { startActiveTunnels() }
+        // Results are kept per domain: removed domains lose theirs, the others still stand, and only new ones need a check.
+        Pool.pruneResults(name, keeping: domains)
+        let run = self.run(name)
+        if !domains.isEmpty, !Pool.uncheckedDomains(name, domains).isEmpty {
+            run.checkFinished = false
+        }
+        if !quitting {
+            if !run.checking, run.isActive, run.tunnel.isReady { show(run, storedLines(run, domains)) }
+            startActiveTunnels()
+            updatePending()
+            updateBrowserTexts()
+        }
     }
 
     /// Starts the tunnels of profiles that have domains and stops those of profiles that have none.
@@ -759,19 +859,27 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     @objc private func checkDomainsClicked() {
         guard applyEditor(), let run = selectedRun else { return }
         guard run.isActive else { showResults(); return }
-        runDomainCheck(run)
+        runDomainCheck(run, full: false)
     }
 
     /// Confirms a profile's tunnel and domains work before the browser is involved. When a domain fails and
     /// switching is allowed, tries the profile's other ticked servers and shows each step, then checks again.
     /// A `watch` check keeps the shown results until it ends, and doesn't switch when the failing sites
     /// don't answer over the normal route either, because then the site is down rather than the server.
-    private func runDomainCheck(_ run: ProfileRun, allowSwitch: Bool = true, note: String? = nil, watch: Bool = false) {
+    /// Unless `full`, only the domains without a result on the server in use are checked; the others keep theirs.
+    /// With nothing new to check, everything is checked again.
+    private func runDomainCheck(_ run: ProfileRun, allowSwitch: Bool = true, note: String? = nil, watch: Bool = false,
+                                full: Bool = true) {
         guard !run.checking || note != nil, run.isActive else { return }
         let domains = run.settings.domains
+        var targets = domains
+        if !full {
+            let pending = Pool.uncheckedDomains(run.name, domains)
+            if !pending.isEmpty { targets = pending }
+        }
         setChecking(run, true)
         let header = note.map { [$0] } ?? []
-        if !watch { show(run, header + ["Waiting for the tunnel…"]) }
+        if !watch { show(run, header + ["Waiting for the tunnel…"] + storedLines(run, domains, checking: Set(targets))) }
         run.tunnel.whenReady { [weak self, weak run] failure in
             guard let self, let run, self.runs[run.name] === run else { return }
             if let failure {
@@ -780,16 +888,24 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 return
             }
             if !watch {
-                self.show(run, header + ["Checking \(domains.count) domain\(domains.count == 1 ? "" : "s") through the tunnel…"])
+                self.show(run, header + ["Checking \(targets.count) domain\(targets.count == 1 ? "" : "s") through the tunnel…"]
+                          + self.storedLines(run, domains, checking: Set(targets)))
             }
-            checkDomains(domains, port: run.settings.port) { report in
+            checkDomains(targets, port: run.settings.port) { report in
                 DispatchQueue.main.async {
                     guard self.runs[run.name] === run else { return }
                     run.lastChecked = Date()
                     self.refreshExit(run)
-                    self.recordCheck(run, domains: domains, failed: report.failed)
+                    self.recordCheck(run, domains: targets, failed: report.failed)
                     let stamp = watch ? ["Checked again at \(self.timeFormat.string(from: Date()))."] : []
-                    var shown = header + stamp + [report.summary] + report.lines
+                    // Domains checked now show the full report line; the others show their stored result.
+                    let fresh = Dictionary(zip(targets, report.lines), uniquingKeysWith: { first, _ in first })
+                    let stored = self.storedLines(run, domains)
+                    let lines = zip(domains, stored).map { fresh[$0] ?? $1 }
+                    let failedCount = lines.filter { $0.hasPrefix("✗") }.count
+                    let summary = failedCount == 0 ? "All \(domains.count) domains load through the tunnel."
+                        : "\(failedCount) of \(domains.count) domains don’t load through the tunnel."
+                    var shown = header + stamp + [summary] + lines
                     let serverFailures = watch ? report.failed.filter { !report.downEverywhere.contains($0) } : report.failed
                     guard !serverFailures.isEmpty, allowSwitch else {
                         if !report.failed.isEmpty, serverFailures.isEmpty {
@@ -816,14 +932,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         }
     }
 
-    /// Stores the window's check as the current server's result.
+    /// Stores the window's check as the current server's result for the domains it covered.
     private func recordCheck(_ run: ProfileRun, domains: [String], failed: [String]) {
         try? Pool.update(run.name) { pool in
             guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
-            pool.servers[index].checkedAt = Date()
-            pool.servers[index].checkedDomains = domains
-            pool.servers[index].failedDomains = failed
-            pool.servers[index].error = nil
+            pool.servers[index].record(domains: domains, failed: failed)
         }
         serversSheet?.reload()
     }
@@ -847,7 +960,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             guard let self, let run, self.runs[run.name] === run else { return }
             if let result {
                 let failedHere = result.error.map { _ in "tunnel didn’t start" }
-                    ?? (result.failedDomains.isEmpty ? nil : result.failedDomains.joined(separator: ", ") + " failed")
+                    ?? (result.failed(in: domains).isEmpty ? nil : result.failed(in: domains).joined(separator: ", ") + " failed")
                 log[log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): every domain loads"
             } else {
                 log.append("Trying server \(address) (\(index + 1) of \(candidates.count))…")
@@ -884,6 +997,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
 
     private func updateCheckButton() {
         checkButton.isEnabled = selectedName != nil && selectedRun?.checking != true
+        updatePending()
+        updateDefaultButton()
     }
 
     /// Launch waits until every running tunnel has finished its domain check, so the browser starts on checked tunnels.
@@ -894,6 +1009,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         launch.toolTip = launch.isEnabled ? nil
             : dockerMissing != nil ? "Needs a Docker engine with its command line tool. See the message above."
             : active.isEmpty ? "Add domains to a profile first." : "Available once every domain check has finished."
+        updateDefaultButton()
     }
 
     /// Checks every running tunnel again, and restarts a failed one. Runs every `watchInterval`.
@@ -927,7 +1043,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     /// Tests every server of the profile, ticks those that load every domain, and settles on one of them.
-    func testAllServers(profile: String, progress: @escaping (String) -> Void,
+    /// With `onlyUnchecked`, each server is tested only on domains it has no recent result for.
+    func testAllServers(profile: String, onlyUnchecked: Bool = false, progress: @escaping (String) -> Void,
                                     completion: @escaping (String) -> Void) {
         if profile == selectedName, !applyEditor() { return }
         let run = self.run(profile)
@@ -940,6 +1057,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         setChecking(run, true)
         show(run, ["Testing \(addresses.count) servers…"])
         run.tunnel.testServers(addresses, domains: domains, stopAtFirstPass: false, tickReachable: true,
+                               onlyUnchecked: onlyUnchecked,
                                progress: { [weak self, weak run] index, address, result in
             let text = result == nil ? "Testing server \(index + 1) of \(addresses.count): \(address)…"
                                      : "Tested server \(index + 1) of \(addresses.count): \(address)"
@@ -997,6 +1115,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             modePopup.isEnabled = false
             note.stringValue = "Install a Chromium-based browser, such as Google Chrome, Microsoft Edge, Brave or Vivaldi."
             launch.title = "Launch Browser"
+            updateRelaunchNote()
             updateLaunchEnabled()
             return
         }
@@ -1011,7 +1130,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         }
         let running = observedApp?.isTerminated == false && observedBrowser == browser && observedMode == mode
             || (mode == .usual && !browser.runningUsual().isEmpty)
-        launch.title = (running ? "Relaunch " : "Launch ") + browser.name
+        let applies = routeChange() != nil
+        launch.title = applies ? "Relaunch \(browser.name) to Apply" : running ? "Relaunch \(browser.name)" : "Launch \(browser.name)"
+        updateRelaunchNote()
         updateLaunchEnabled()
     }
 
@@ -1024,6 +1145,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         observedApp = nil
         observedBrowser = nil
         observedMode = nil
+        launchedRoutes = nil
         if !busy {
             pacServer = nil
             status.stringValue = "\(name) closed."
@@ -1077,9 +1199,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             guard applyEditor() else { return }
             let active = Settings.active()
             guard !active.isEmpty else { throw SetupError("Add domains to at least one profile.") }
-            let script = try makePAC(routes: routes(active))
+            let launching = routes(active)
+            let script = try makePAC(routes: launching)
             guard let app = browser.url else { throw SetupError("\(browser.name) is unavailable.") }
+            // New or unchecked domains get their check first, so the browser doesn't start with rules that fail.
+            if let run = selectedRun, run.isActive, !run.checkFinished {
+                status.stringValue = "Checking the changed domains before launching."
+                runDomainCheck(run, full: false)
+                return
+            }
             let mode = selectedMode
+            launchingRoutes = launching
             setBusy(true)
             status.stringValue = "Waiting for the tunnels…"
             whenAllReady(active.map { run($0.name) }) { [weak self] failure in
@@ -1159,6 +1289,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 self.observedApp = opened
                 self.observedBrowser = opened == nil ? nil : browser
                 self.observedMode = opened == nil ? nil : mode
+                self.launchedRoutes = opened == nil ? nil : self.launchingRoutes
                 self.updateBrowserTexts()
                 if let error {
                     self.pacServer = nil

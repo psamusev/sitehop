@@ -217,15 +217,24 @@ func stopGluetunLocked(profile: String) throws {
 }
 
 /// Starts the tunnel on one server, checks the domains through it, and records the result. Blocking.
+/// With `onlyUnchecked`, only domains without a recent result on this server are checked, and a server that has a recent
+/// result for every domain isn't started at all; its stored result is returned. The result of a test that checked
+/// only some domains still describes the whole list through the per-domain results.
 @discardableResult
-func testServer(profile: String, address: String, domains: [String], downloadProgress: ((String) -> Void)? = nil) -> PoolServer? {
+func testServer(profile: String, address: String, domains: [String], onlyUnchecked: Bool = false,
+                downloadProgress: ((String) -> Void)? = nil) -> PoolServer? {
+    var toCheck = domains
+    if onlyUnchecked, let stored = Pool.load(profile).servers.first(where: { $0.address == address }) {
+        toCheck = stored.unchecked(in: domains, recent: true)
+        if toCheck.isEmpty && stored.error == nil { return stored }
+    }
     var failed: [String] = []
     var failure: String?
     // Held across start and check, so no other process moves the tunnel to another server mid-check.
     TunnelLock.hold(profile) {
         do {
             try startGluetun(profile: profile, address: address, progress: downloadProgress)
-            failed = checkDomainsBlocking(domains, port: Settings.load(profile).port)
+            failed = checkDomainsBlocking(toCheck, port: Settings.load(profile).port)
         } catch {
             failure = error.localizedDescription
         }
@@ -233,10 +242,12 @@ func testServer(profile: String, address: String, domains: [String], downloadPro
     var result: PoolServer?
     try? Pool.update(profile) { pool in
         guard let index = pool.servers.firstIndex(where: { $0.address == address }) else { return }
-        pool.servers[index].checkedAt = Date()
-        pool.servers[index].checkedDomains = domains
-        pool.servers[index].failedDomains = failed
-        pool.servers[index].error = failure
+        if let failure {
+            pool.servers[index].checkedAt = Date()
+            pool.servers[index].error = failure
+        } else {
+            pool.servers[index].record(domains: toCheck, failed: failed)
+        }
         result = pool.servers[index]
         // An unlisted server that can't even start the tunnel has most likely been retired.
         if failure != nil && !pool.servers[index].inDNS { pool.servers.remove(at: index) }
@@ -247,13 +258,15 @@ func testServer(profile: String, address: String, domains: [String], downloadPro
 /// Tests servers in order and returns the first that loads every domain. Blocking.
 /// `shouldStop` lets the caller abandon the run; `progress` sees each server before and after its test.
 func runServerTests(profile: String, addresses: [String], domains: [String], stopAtFirstPass: Bool,
+                 onlyUnchecked: Bool = false,
                  shouldStop: () -> Bool = { false }, downloadProgress: ((String) -> Void)? = nil,
                  progress: (_ index: Int, _ address: String, _ result: PoolServer?) -> Void) -> PoolServer? {
     var passed: PoolServer?
     for (index, address) in addresses.enumerated() {
         if shouldStop() { break }
         progress(index, address, nil)
-        let result = testServer(profile: profile, address: address, domains: domains, downloadProgress: downloadProgress)
+        let result = testServer(profile: profile, address: address, domains: domains, onlyUnchecked: onlyUnchecked,
+                                downloadProgress: downloadProgress)
         progress(index, address, result)
         if let result, result.reachable(for: domains) == true {
             passed = passed ?? result

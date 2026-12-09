@@ -9,6 +9,7 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private let table = NSTableView()
     private let info = NSTextField(wrappingLabelWithString: "")
     private let testAll = NSButton()
+    private let testAgain = NSButton()
     private let done = NSButton()
     private var pool = ServerPool()
     private let timeFormat: DateFormatter = {
@@ -25,7 +26,7 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         super.init()
         let title = NSTextField(labelWithString: "Servers for \(profile)")
         title.font = .systemFont(ofSize: 15, weight: .semibold)
-        let explanation = NSTextField(wrappingLabelWithString: "The tunnel uses only ticked servers. Test All Servers checks every domain through each server, then ticks those where every domain loads.")
+        let explanation = NSTextField(wrappingLabelWithString: "The tunnel uses only ticked servers. Test All Servers checks each server only on domains it has no recent result for, then ticks those where every domain loads. Test Again checks every domain on every server.")
         explanation.textColor = .secondaryLabelColor
         info.textColor = .secondaryLabelColor
         info.font = .systemFont(ofSize: 12)
@@ -49,12 +50,16 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         testAll.bezelStyle = .rounded
         testAll.target = self
         testAll.action = #selector(runTests)
+        testAgain.title = "Test Again"
+        testAgain.bezelStyle = .rounded
+        testAgain.target = self
+        testAgain.action = #selector(runAgain)
         done.title = "Done"
         done.bezelStyle = .rounded
         done.keyEquivalent = "\r"
         done.target = self
         done.action = #selector(close)
-        let buttons = NSStackView(views: [testAll, NSView(), done])
+        let buttons = NSStackView(views: [testAll, testAgain, NSView(), done])
         buttons.distribution = .fill
 
         let stack = NSStackView(views: [title, explanation, scroll, info, buttons])
@@ -98,11 +103,17 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         self.testing = testing
         testAll.isEnabled = !testing && launcher?.dockerMissing == nil
         testAll.toolTip = launcher?.dockerMissing == nil ? nil : "Needs a Docker engine with its command line tool."
+        testAgain.isEnabled = testAll.isEnabled
+        testAgain.toolTip = testAll.toolTip
         table.isEnabled = !testing
     }
 
-    @objc private func runTests() {
-        launcher?.testAllServers(profile: profile, progress: { [weak self] text in
+    @objc private func runTests() { startTests(onlyUnchecked: true) }
+
+    @objc private func runAgain() { startTests(onlyUnchecked: false) }
+
+    private func startTests(onlyUnchecked: Bool) {
+        launcher?.testAllServers(profile: profile, onlyUnchecked: onlyUnchecked, progress: { [weak self] text in
             self?.reload()
             self?.showInfo(text)
         }, completion: { [weak self] summary in
@@ -151,16 +162,22 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 
     private func describe(_ server: PoolServer) -> String {
         var parts: [String] = []
+        let domains = Settings.load(profile).domains
         if let checkedAt = server.checkedAt {
             let when = timeFormat.string(from: checkedAt)
+            let failed = server.failed(in: domains)
+            let missing = server.unchecked(in: domains)
             if let error = server.error {
                 parts.append("✗ Tunnel didn’t start (\(error)) · \(when)")
-            } else if server.checkedDomains != Settings.load(profile).domains {
-                parts.append("Tested with a different domain list · \(when)")
-            } else if server.failedDomains.isEmpty {
+            } else if !failed.isEmpty {
+                parts.append("✗ \(failed.joined(separator: ", ")) failed · \(when)")
+                if !missing.isEmpty { parts.append("\(Self.names(missing)) not tested yet") }
+            } else if missing.isEmpty && !domains.isEmpty {
                 parts.append("✓ Every domain loads · \(when)")
+            } else if missing.count == domains.count {
+                parts.append("Not tested with this list · \(when)")
             } else {
-                parts.append("✗ \(server.failedDomains.joined(separator: ", ")) failed · \(when)")
+                parts.append("✓ \(domains.count - missing.count) loaded · \(Self.names(missing)) not tested yet · \(when)")
             }
         } else {
             parts.append("Not tested")
@@ -168,6 +185,9 @@ final class ServersSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         if !server.inDNS { parts.append("not in the provider’s current list") }
         return parts.joined(separator: " · ")
     }
+
+    /// Up to three domain names, then "and N more".
+    private static func names(_ domains: [String]) -> String { listDomains(domains) }
 }
 
 /// Keeps the suggested name in step with the profile chosen from a zip.

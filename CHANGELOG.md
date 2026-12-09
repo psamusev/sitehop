@@ -8,6 +8,9 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 
 ### Added
 
+- The window shows when a domain change still needs a step: next to **Domains for *profile*** while the list is not saved or not checked, with **Check Domains** as the default button, and in a note that names the added and removed domains when the running browser still has the old rules, with the button reading **Relaunch *browser* to Apply**. `--set-domains` and `--list-profiles` print the same reminders.
+- Domain results are kept per domain and server, with their time. After an edit only new domains are checked, removing domains needs no check, and **Test All Servers** tests only domains without a recent result (**Test Again** re-tests everything). Older `servers.json` files still load.
+
 - Send chosen websites through a VPN tunnel and leave everything else on the normal connection, in any Chromium-based browser, using a proxy rules (PAC) file served on loopback.
 - Several VPN profiles at once, each with its own domain list, port and tunnel, and a warning when two profiles list the same domain.
 - Import OpenVPN profiles (`.ovpn`, or a provider's `.zip`) with their certificate files and credentials, run in a Gluetun container per profile.

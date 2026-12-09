@@ -34,7 +34,16 @@ func resolveIPv4(_ host: String) throws -> [String] {
 
 // MARK: - Server pool
 
-/// One VPN server behind a profile's `remote` host name, with the user's tick and the last test result.
+/// One domain's last result on one server.
+struct DomainResult: Codable, Equatable {
+    var ok: Bool
+    var at: Date
+}
+
+/// How long a stored result counts as recent: **Test All Servers** skips domains with a result younger than this.
+let recentResultLifetime: TimeInterval = 24 * 3600
+
+/// One VPN server behind a profile's `remote` host name, with the user's tick and the last test results.
 struct PoolServer: Codable, Equatable {
     var host: String
     var address: String
@@ -44,9 +53,10 @@ struct PoolServer: Codable, Equatable {
     var inDNS = true
     /// When DNS last listed this address.
     var lastSeen: Date?
+    /// When this server was last tested, for any domain.
     var checkedAt: Date?
-    var checkedDomains: [String] = []
-    var failedDomains: [String] = []
+    /// The last result for each domain, by domain name.
+    var results: [String: DomainResult] = [:]
     /// Set when the tunnel didn't start on this server.
     var error: String?
 
@@ -55,7 +65,15 @@ struct PoolServer: Codable, Equatable {
         self.address = address
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case host, address, enabled, inDNS, lastSeen, checkedAt, results, error
+        // Written by versions that kept one result for the whole list; read, never written.
+        case checkedDomains, failedDomains
+    }
+
     /// Only the host and address are needed; every other key falls back to its default, and unknown keys are ignored.
+    /// A file from before per-domain results has one result for a whole list: each of its domains gets that
+    /// result, dated when the list was checked.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         host = try container.decode(String.self, forKey: .host)
@@ -64,15 +82,57 @@ struct PoolServer: Codable, Equatable {
         inDNS = try container.decodeIfPresent(Bool.self, forKey: .inDNS) ?? true
         lastSeen = try container.decodeIfPresent(Date.self, forKey: .lastSeen)
         checkedAt = try container.decodeIfPresent(Date.self, forKey: .checkedAt)
-        checkedDomains = try container.decodeIfPresent([String].self, forKey: .checkedDomains) ?? []
-        failedDomains = try container.decodeIfPresent([String].self, forKey: .failedDomains) ?? []
         error = try container.decodeIfPresent(String.self, forKey: .error)
+        if let stored = try container.decodeIfPresent([String: DomainResult].self, forKey: .results) {
+            results = stored
+        } else if let checked = try container.decodeIfPresent([String].self, forKey: .checkedDomains), let at = checkedAt {
+            let failed = Set(try container.decodeIfPresent([String].self, forKey: .failedDomains) ?? [])
+            for domain in checked { results[domain] = DomainResult(ok: !failed.contains(domain), at: at) }
+        }
     }
 
-    /// Whether every domain loaded through this server, or nil when it wasn't tested with this list.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(host, forKey: .host)
+        try container.encode(address, forKey: .address)
+        try container.encode(enabled, forKey: .enabled)
+        try container.encode(inDNS, forKey: .inDNS)
+        try container.encodeIfPresent(lastSeen, forKey: .lastSeen)
+        try container.encodeIfPresent(checkedAt, forKey: .checkedAt)
+        if !results.isEmpty { try container.encode(results, forKey: .results) }
+        try container.encodeIfPresent(error, forKey: .error)
+    }
+
+    /// Stores a check of `domains`, of which `failed` didn't load. Results of other domains stay.
+    mutating func record(domains: [String], failed: [String], at date: Date = Date()) {
+        checkedAt = date
+        for domain in domains { results[domain] = DomainResult(ok: !failed.contains(domain), at: date) }
+        error = nil
+    }
+
+    /// Drops the results of domains that are no longer in the list.
+    mutating func keepResults(for domains: [String]) {
+        let wanted = Set(domains)
+        results = results.filter { wanted.contains($0.key) }
+    }
+
+    /// The domains of the list that failed on this server.
+    func failed(in domains: [String]) -> [String] { domains.filter { results[$0]?.ok == false } }
+
+    /// The domains of the list with no result, or, with `recent`, none from the last `recentResultLifetime`.
+    func unchecked(in domains: [String], recent: Bool = false, now: Date = Date()) -> [String] {
+        domains.filter { domain in
+            guard let result = results[domain] else { return true }
+            return recent && now.timeIntervalSince(result.at) > recentResultLifetime
+        }
+    }
+
+    /// Whether every domain of the list loaded through this server; false when the tunnel didn't start or any domain
+    /// failed; nil when no domain failed but some haven't been tested on this server.
     func reachable(for domains: [String]) -> Bool? {
-        guard checkedAt != nil, checkedDomains == domains else { return nil }
-        return error == nil && failedDomains.isEmpty
+        if error != nil && checkedAt != nil { return false }
+        if !failed(in: domains).isEmpty { return false }
+        return unchecked(in: domains).isEmpty && !domains.isEmpty ? true : nil
     }
 }
 
@@ -130,6 +190,22 @@ enum Pool {
         var pool = load(profile)
         change(&pool)
         try save(pool, profile)
+    }
+
+    /// Drops every server's results for domains that are no longer in the profile's list, so removing a domain needs no check.
+    static func pruneResults(_ profile: String, keeping domains: [String]) {
+        guard FileManager.default.fileExists(atPath: url(profile).path) else { return }
+        try? update(profile) { pool in
+            for index in pool.servers.indices { pool.servers[index].keepResults(for: domains) }
+        }
+    }
+
+    /// The domains with no result on the server in use. All of them when no server has been tested.
+    static func uncheckedDomains(_ profile: String, _ domains: [String]) -> [String] {
+        guard !domains.isEmpty else { return [] }
+        let pool = load(profile)
+        guard let current = pool.servers.first(where: { $0.address == pool.current }) else { return domains }
+        return current.unchecked(in: domains)
     }
 
     /// Host names or addresses on the profile's `remote` lines, in order, outside inline blocks.
@@ -205,7 +281,8 @@ enum Pool {
         case nil: result = 1
         case false?: result = 2
         }
-        return result + (server.inDNS ? 0 : 3)
+        // Among servers with the same outcome, fewer known failures for these domains come first.
+        return result * 10 + min(server.failed(in: domains).count, 9) + (server.inDNS ? 0 : 100)
     }
 
     /// The current server while it is ticked and hasn't failed; otherwise the best ticked server.

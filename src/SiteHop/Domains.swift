@@ -91,3 +91,34 @@ func makePAC(routes: [Route]) throws -> String {
     }
     """
 }
+
+/// Up to `limit` domain names joined by commas, then "and N more".
+func listDomains(_ domains: [String], limit: Int = 3) -> String {
+    guard domains.count > limit else { return domains.joined(separator: ", ") }
+    return domains.prefix(limit).joined(separator: ", ") + " and \(domains.count - limit) more"
+}
+
+/// What a change of a domain list adds and removes.
+struct DomainChange: Equatable {
+    var added: [String]
+    var removed: [String]
+    var isEmpty: Bool { added.isEmpty && removed.isEmpty }
+
+    init(added: [String], removed: [String]) {
+        self.added = added
+        self.removed = removed
+    }
+
+    init(from old: [String], to new: [String]) {
+        added = new.filter { !old.contains($0) }
+        removed = old.filter { !new.contains($0) }
+    }
+
+    /// "1 domain added, 2 removed", or nil when nothing changed.
+    var summary: String? {
+        var parts: [String] = []
+        if !added.isEmpty { parts.append("\(added.count) domain\(added.count == 1 ? "" : "s") added") }
+        if !removed.isEmpty { parts.append("\(removed.count) \(parts.isEmpty ? "domain\(removed.count == 1 ? "" : "s") " : "")removed") }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+}
