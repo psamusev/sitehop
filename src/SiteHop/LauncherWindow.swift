@@ -1217,7 +1217,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     @objc private func beginLaunch() {
-        guard !busy, let browser = selectedBrowser else { return }
+        guard !busy, dockerMissing == nil, let browser = selectedBrowser else { return }
         do {
             guard applyEditor() else { return }
             let active = Settings.active()
