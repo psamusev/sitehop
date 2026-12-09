@@ -86,6 +86,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private var launchedFromMenu = false
     /// True while the question about the browser is open at quit.
     private var askingAboutQuit = false
+    /// Set when macOS announces a logout, restart or shutdown, so the quit that follows is not the user's.
+    private var systemQuit = false
     private let timeFormat: DateFormatter = {
         let format = DateFormatter()
         format.timeStyle = .short
@@ -125,6 +127,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private var selectedRun: ProfileRun? { selectedName.map(run) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(systemWillPowerOff), name: NSWorkspace.willPowerOffNotification, object: nil)
         window.title = "SiteHop"
         window.isReleasedWhenClosed = false
         window.center()
@@ -385,11 +388,31 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         return true
     }
 
+    /// Logout, restart and shutdown: any question about the browser is dropped, since the quit that follows would
+    /// otherwise be cancelled by it and macOS would report that SiteHop interrupted it.
+    @objc private func systemWillPowerOff(_ notification: Notification) {
+        systemQuit = true
+        dismissQuitQuestion()
+    }
+
+    private func dismissQuitQuestion() {
+        guard askingAboutQuit, let sheet = window.attachedSheet else { return }
+        // Ends the sheet as Cancel, which none of its choices handle.
+        window.endSheet(sheet, returnCode: .cancel)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if quitting { return .terminateLater }
-        if let app = observedApp, !app.isTerminated, let browser = observedBrowser {
+        let fromSystem = systemQuit || currentAppleEventIsSystemQuit()
+        let browserRunning = observedApp.map { !$0.isTerminated } == true && observedBrowser != nil
+        let plan = quitPlan(systemQuit: fromSystem, browserRunning: browserRunning)
+        if plan == .askAboutBrowser, let app = observedApp, let browser = observedBrowser {
             askAboutBrowser(app, browser, mode: observedMode ?? .usual)
             return .terminateCancel
+        }
+        if fromSystem {
+            systemQuit = true
+            dismissQuitQuestion()
         }
         quitting = true
         watchTimer?.invalidate()
@@ -397,12 +420,22 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         _ = try? saveDomains(parseDomains(editor.string, allowEmpty: true))
         tunnelStatus.stringValue = "Stopping the tunnels…"
         tunnelStatus.textColor = .secondaryLabelColor
+        var replied = false
+        let reply = {
+            guard !replied else { return }
+            replied = true
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
         let group = DispatchGroup()
         for run in runs.values {
             group.enter()
             run.tunnel.stop { group.leave() }
         }
-        group.notify(queue: .main) { NSApp.reply(toApplicationShouldTerminate: true) }
+        group.notify(queue: .main, execute: reply)
+        // A system quit can't wait on a slow engine; the next start removes any tunnel left behind.
+        if plan == .stopTunnelsQuickly {
+            DispatchQueue.main.asyncAfter(deadline: .now() + systemQuitTunnelTimeout, execute: reply)
+        }
         return .terminateLater
     }
 

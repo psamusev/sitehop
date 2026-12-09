@@ -55,4 +55,6 @@ Closing the window leaves SiteHop running in the menu bar; quit it from the menu
     - **Usual profile:** **Restart *browser*** (the default) quits it and reopens it normally with your tabs. **Quit *browser*** closes it. **Leave It Running** keeps it as it is, and the listed sites stay broken there until you restart it yourself.
     - **Separate profile:** **Quit Both** (the default) closes it; its logins stay for the next launch. **Leave It Running** keeps it open.
 
+    Logging out, restarting or shutting down your Mac asks nothing: the browser is quitting too, so SiteHop stops the tunnels (waiting at most a few seconds for the engine) and lets macOS go on. If the question is open at that moment, it closes.
+
 See [Troubleshooting](troubleshooting.md) when a site doesn't load, and [How SiteHop works](how-it-works.md) for what happens behind each step.
