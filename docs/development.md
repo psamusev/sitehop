@@ -92,7 +92,7 @@ The live checks in [Command-line tools](command-line.md) and [Troubleshooting](t
 
 ## Continuous integration
 
-[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on a macOS 15 Apple silicon runner: it sets up Node.js 24, runs `./build.sh` and then `npm test`. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The third-party actions (`actions/checkout`, `actions/setup-node`) are pinned to full commit SHAs with the version in a comment; update them by hand, checking each new release.
+[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on a macOS 15 Apple silicon runner: it sets up Node.js 24, runs `./build.sh` and then `npm test`. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains (`actions/checkout`, `actions/setup-node`), by major version tag (`@v7`), so they get that version's fixes automatically; move to the next major version by hand. Pin any action from another publisher to a full commit SHA, with the version in a comment.
 
 ## Release
 
