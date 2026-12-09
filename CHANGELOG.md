@@ -6,6 +6,10 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 The first public release will be 1.0.0. Until then, this section lists what it contains.
 
+### Fixed
+
+- Logging out, restarting or shutting down no longer waits on SiteHop's question about the browser: on those, SiteHop asks nothing (and closes the question if it is open), leaves the browser alone, stops the tunnels within a few seconds and lets macOS go on. **Quit SiteHop** and **⌘Q** still ask. `--quit-plan` prints what quitting would do, for tests.
+
 ### Added
 
 - SiteHop is a menu bar app: an icon at the top right of the screen and no Dock icon. The icon is green when every running tunnel works, orange while one is starting, checking or switching servers, red when a site fails or a tunnel didn't start, and grey when no profile has domains or no tunnel is running. Its menu lists each profile with its state, exit place and server, and offers **Check Domains** (all running profiles), **Switch Server** (names its profile), **Launch Browser** / **Relaunch Browser**, **Open SiteHop…**, **Open at Login** (through `SMAppService`, so it also shows in System Settings → General → Login Items), **About SiteHop** with the version, and **Quit SiteHop**, which asks about the browser as before.

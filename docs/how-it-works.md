@@ -6,6 +6,8 @@ The app owns its whole VPN path. You import OpenVPN profiles (`.ovpn`, or a `.zi
 
 SiteHop is a menu bar app (`LSUIElement`, no Dock icon). One state, kept by the launcher for each profile, feeds both the window and the menu bar: the tunnel's state, whether a domain check or server test is running, and whether the last check showed a failing domain. The icon's colour is the worst of them, with orange (something in progress) before red (something fails), then green, and grey when no profile has domains or no tunnel is running. The menu is rebuilt each time it opens. Open at Login registers the app with `SMAppService`, so macOS owns the setting and shows it in Login Items. The window opens at the first start, which a stored flag records, or when there are no profiles; closing it does not quit.
 
+Quitting is told apart by who asks. SiteHop listens for `NSWorkspace.willPowerOffNotification` (logout, restart and shutdown) and also reads the reason on the quit Apple event (`keyAEQuitReason`). For the user's quit (**Quit SiteHop**, **⌘Q**), `applicationShouldTerminate` cancels it and asks about the browser if one SiteHop launched is still running. For a system quit it asks nothing, closes an open question, leaves the browser alone, stops the tunnels and replies after at most 4 seconds even if the engine is slow; a container left behind is removed at the next start.
+
 ## Routing rules
 
 | Request | Route |

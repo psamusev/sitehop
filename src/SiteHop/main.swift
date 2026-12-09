@@ -277,6 +277,17 @@ case "--overall-state":
     }
     print(overallState(healths).rawValue)
 
+case "--quit-plan":
+    // Reads "<reason> <browser|none>" per line, where reason is user, logout, restart, shutdown or a four-character
+    // quit reason code, and prints what quitting would do.
+    while let line = readLine() {
+        let words = line.split(separator: " ").map(String.init)
+        guard words.count == 2, ["browser", "none"].contains(words[1]) else { fail(SetupError("Expected “<reason> <browser|none>”.")) }
+        let codes = ["logout": "logo", "restart": "rest", "shutdown": "shut"]
+        let reason = codes[words[0]] ?? words[0]
+        print(quitPlan(systemQuit: isSystemQuitReason(reason), browserRunning: words[1] == "browser").rawValue)
+    }
+
 case "--describe-pull-failure":
     // Reads the output of a failed `docker compose pull` from standard input and prints the message the window would show.
     print(describePullFailure(String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)))
