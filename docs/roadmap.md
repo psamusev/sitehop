@@ -13,6 +13,10 @@ Version 1.0.0 is the first public release: the repository becomes public and the
 | [#3](https://github.com/psamusev/sitehop/issues/3) Keep credentials out of backups | Exclude credential files from Time Machine. They are `0600` files like `~/.ssh` keys, so the Keychain isn't needed |
 | [#4](https://github.com/psamusev/sitehop/issues/4) Menu bar app | Run in the menu bar like most VPN apps, with no Dock icon, a status icon, quick actions and Open at Login |
 | [#15](https://github.com/psamusev/sitehop/issues/15) Check for Docker up front | At startup and when the app comes to the front, check for the `docker` command and Compose; if missing, show how to fix it and block only what needs Docker |
+| [#16](https://github.com/psamusev/sitehop/issues/16) Keep saved profiles readable across versions | Read saved files so later versions can add fields, never overwrite an unreadable file, add a format version, and settle the bundle ID |
+| [#17](https://github.com/psamusev/sitehop/issues/17) Don't interrupt logout, restart or shutdown | Ask about the browser only when the user quits SiteHop, not when macOS does |
+| [#18](https://github.com/psamusev/sitehop/issues/18) Download the tunnel image up front and clean up leftover tunnels | A clear first start on a new Mac, and no containers left running after a crash or a deleted profile |
+| [#19](https://github.com/psamusev/sitehop/issues/19) Check for updates | **Check for Updates…** against GitHub Releases, automatic checks opt-in; download stays manual |
 | [#5](https://github.com/psamusev/sitehop/issues/5) Automatic builds and releases | GitHub Actions: tests on every push, and a release build for every version tag |
 | [#13](https://github.com/psamusev/sitehop/issues/13) Walk through the documentation | Read every page as a new user and a new contributor: correct, concise, easy to navigate, relevant to its reader |
 | [#6](https://github.com/psamusev/sitehop/issues/6) Test the app by hand | Go through the whole app on a clean Mac account, other browsers and other Docker engines |
