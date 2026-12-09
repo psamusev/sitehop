@@ -126,6 +126,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     // MARK: Menu
 
+    func menuDidClose(_ menu: NSMenu) {
+        // After the clicked action ran: the question is skipped when that action put up an alert.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.launcher.offerUpdateChecks() }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let profiles = launcher.statusProfiles()
@@ -228,9 +233,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         update.target = self
+        update.isEnabled = launcher.menuActionsEnabled
         menu.addItem(update)
         let automatic = NSMenuItem(title: "Check Automatically", action: #selector(toggleAutomaticUpdates), keyEquivalent: "")
         automatic.target = self
+        automatic.isEnabled = launcher.menuActionsEnabled
         automatic.state = Updates.shared.automatic ? .on : .off
         menu.addItem(automatic)
         let about = NSMenuItem(title: "About SiteHop", action: #selector(showAbout), keyEquivalent: "")

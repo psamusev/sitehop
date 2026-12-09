@@ -11,7 +11,7 @@ const compare = (t, tag, current) => {
 
 const release = (fields) => JSON.stringify({
   tag_name: 'v1.1.0', html_url: 'https://github.com/psamusev/sitehop/releases/tag/v1.1.0',
-  body: '## What is new\n\nFaster checks.\nBetter menu.\nThird.\nFourth.', draft: false, prerelease: false, ...fields,
+  body: '## Changes\n\nFaster checks.\nBetter menu.\nThird.\nFourth.', draft: false, prerelease: false, ...fields,
 });
 
 const cases = [
@@ -41,7 +41,7 @@ test('a newer release prints its version, page and the first note lines', (t) =>
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.stdout.trim().split('\n'), [
     'newer 1.1.0 https://github.com/psamusev/sitehop/releases/tag/v1.1.0',
-    'note What is new', 'note Faster checks.', 'note Better menu.',
+    'note Faster checks.', 'note Better menu.', 'note Third.',
   ]);
 });
 
@@ -84,3 +84,26 @@ for (const [name, input] of [
     assert.match(result.stderr, /isn’t a release/);
   });
 }
+
+// The body the release workflow writes: install boilerplate first, the CHANGELOG section last under "## Changes".
+const workflowBody = [
+  '## Install', '',
+  'Unzip `SiteHop-1.1.0.zip` and move **SiteHop** to your Applications folder. See [Requirements](https://github.com/psamusev/sitehop/blob/v1.1.0/docs/requirements.md).', '',
+  '## SHA-256', '', '```', 'abc123  SiteHop-1.1.0.zip', '```', '', 'Check it with `shasum -a 256 SiteHop-1.1.0.zip`.', '',
+  '## Changes', '', '### Added', '',
+  '- **Check for Updates…** looks at the [latest release](https://github.com/psamusev/sitehop/releases) with `GitHub`.',
+  '- Second change.', '', '### Fixed', '', '- Third change.', '- Fourth change.', '',
+].join('\n');
+
+test('release notes come from the Changes section as plain text', (t) => {
+  const result = workspace(t).run(['--check-release', '1.0.0'], release({ body: workflowBody }));
+  assert.deepEqual(result.stdout.trim().split('\n').slice(1), [
+    'note Check for Updates… looks at the latest release with GitHub.', 'note Second change.', 'note Third change.',
+  ]);
+});
+
+test('a release body without a Changes section has no note lines', (t) => {
+  const body = workflowBody.slice(0, workflowBody.indexOf('## Changes'));
+  const result = workspace(t).run(['--check-release', '1.0.0'], release({ body }));
+  assert.equal(result.stdout.trim().split('\n').length, 1);
+});

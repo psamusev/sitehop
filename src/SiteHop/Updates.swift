@@ -43,13 +43,33 @@ func isNewer(tag: String, than current: String) -> Bool {
     return running.lexicographicallyPrecedes(tagged)
 }
 
-/// The first few lines of release notes: markdown heading marks and empty lines dropped, long lines cut.
+/// Markdown reduced to plain text: heading marks, bullets, bold and code marks dropped, [text](url) kept as text.
+func plainMarkdown(_ line: String) -> String {
+    var text = line.trimmingCharacters(in: .whitespaces)
+    text = text.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+    text = text.replacingOccurrences(of: #"^(#+|[-*+]|\d+\.)\s+"#, with: "", options: .regularExpression)
+    text = text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+    return text.trimmingCharacters(in: .whitespaces)
+}
+
+/// The first few lines of the "## Changes" section of the release notes (the release workflow writes it last, after the install
+/// boilerplate), as plain text. Sub-headings such as "### Added" are skipped. None when there is no such section.
 func releaseNoteLines(_ notes: String, limit: Int = 3) -> [String] {
-    let lines = notes.components(separatedBy: .newlines).compactMap { line -> String? in
-        let text = line.trimmingCharacters(in: CharacterSet(charactersIn: "# \t\r"))
-        return text.isEmpty ? nil : (text.count > 100 ? String(text.prefix(99)) + "…" : text)
+    var inChanges = false
+    var lines: [String] = []
+    for raw in notes.components(separatedBy: .newlines) {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        if line.hasPrefix("## ") || line == "##" {
+            inChanges = line.dropFirst(2).trimmingCharacters(in: .whitespaces) == "Changes"
+            continue
+        }
+        guard inChanges, !line.hasPrefix("#") else { continue }
+        let text = plainMarkdown(line)
+        if text.isEmpty { continue }
+        lines.append(text.count > 100 ? String(text.prefix(99)) + "…" : text)
+        if lines.count == limit { break }
     }
-    return Array(lines.prefix(limit))
+    return lines
 }
 
 struct ReleaseError: LocalizedError {
@@ -81,8 +101,6 @@ final class Updates {
     private let defaults = UserDefaults.standard
     private var checking = false
     private var timer: Timer?
-    /// Called on the main thread when the known newer release changes.
-    var onChange: (() -> Void)?
 
     var automatic: Bool {
         get { defaults.bool(forKey: automaticUpdatesKey) }
@@ -106,7 +124,6 @@ final class Updates {
         } else {
             defaults.removeObject(forKey: knownReleaseKey)
         }
-        onChange?()
     }
 
     /// Starts the hourly look at whether a daily check is due, and checks now if it is.
@@ -120,50 +137,80 @@ final class Updates {
         guard automatic, !checking else { return }
         if let last = defaults.object(forKey: lastUpdateCheckKey) as? Date,
            last <= Date(), Date().timeIntervalSince(last) < updateCheckInterval { return }
-        fetch { [weak self] result in
-            // Fails quietly: no network, a rate limit or a bad answer leaves what is known as it is.
-            if case .success(let check) = result { self?.apply(check) }
-        }
+        run()
     }
 
-    /// Asks once whether to check automatically; the answer is kept either way.
-    func askAboutAutomaticChecks() {
-        guard !defaults.bool(forKey: updatesAskedKey) else { return }
-        defaults.set(true, forKey: updatesAskedKey)
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "Check for SiteHop updates automatically?"
-        alert.informativeText = "SiteHop would contact GitHub once a day to see whether a newer version exists, and send nothing else: no identifiers, only the request itself. It never downloads or installs anything. You can change this later with Check Automatically in the menu bar menu."
-        alert.addButton(withTitle: "Check Automatically")
-        alert.addButton(withTitle: "Don’t Check")
-        automatic = alert.runModal() == .alertFirstButtonReturn
-    }
-
-    /// A check the user asked for: always answers in an alert.
+    /// A check the user asked for: always answers in an alert. If a check is already running, it gives the answer.
     func checkAndTell() {
+        run(userAsked: true)
+    }
+
+    private var answerWanted = false
+
+    private func run(userAsked: Bool = false) {
+        if userAsked { answerWanted = true }
         guard !checking else { return }
         fetch { [weak self] result in
             guard let self else { return }
+            let tell = self.answerWanted
+            self.answerWanted = false
+            // An automatic check fails quietly: no network, a rate limit or a bad answer leaves what is known as it is.
+            if case .success(let check) = result { self.apply(check) }
+            if tell { self.tell(result) }
+        }
+    }
+
+    private func tell(_ result: Result<ReleaseCheck, Error>) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        switch result {
+        case .failure(let error):
+            alert.messageText = "Couldn’t check for updates"
+            alert.informativeText = error.localizedDescription
+        case .success(.newer(let release)):
+            alert.messageText = "SiteHop \(release.version) is available"
+            alert.informativeText = (["You have \(Updates.currentVersion)."] + release.notes).joined(separator: "\n")
+            alert.addButton(withTitle: "Download…")
+            alert.addButton(withTitle: "Later")
+            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.url) }
+            return
+        case .success:
+            alert.messageText = "SiteHop is up to date"
+            alert.informativeText = "You have version \(Updates.currentVersion)."
+        }
+        alert.runModal()
+    }
+
+    /// Notes that a browser launched successfully, so the question about automatic checks is due the next time the user opens the menu or window.
+    func launchSucceeded() {
+        if !defaults.bool(forKey: updatesAskedKey) { offerPending = true }
+    }
+
+    private var offerPending = false
+    private var asking = false
+
+    /// Asks once, after a successful launch, whether to check automatically. Called when the user opens the menu or the window;
+    /// does nothing while another alert or sheet is up. Shown as a sheet on the window when it is open, else as an alert.
+    func offerIfPending(window: NSWindow?) {
+        guard offerPending, !asking, !checking, !defaults.bool(forKey: updatesAskedKey),
+              NSApp.modalWindow == nil, !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else { return }
+        offerPending = false
+        asking = true
+        defaults.set(true, forKey: updatesAskedKey)
+        let alert = NSAlert()
+        alert.messageText = "Check for SiteHop updates automatically?"
+        alert.informativeText = "SiteHop would ask GitHub for the latest release when it starts and then once a day at most. GitHub sees your IP address and the request itself: SiteHop’s name and version and your system’s standard request headers. SiteHop sends no identifiers, profiles or domains, and never downloads or installs anything. You can change this any time with Check Automatically in the menu bar menu."
+        alert.addButton(withTitle: "Check Automatically")
+        alert.addButton(withTitle: "Don’t Check")
+        let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            self?.asking = false
+            self?.automatic = response == .alertFirstButtonReturn
+        }
+        if let window, window.isVisible {
+            alert.beginSheetModal(for: window, completionHandler: answer)
+        } else {
             NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            switch result {
-            case .failure(let error):
-                alert.messageText = "Couldn’t check for updates"
-                alert.informativeText = error.localizedDescription
-            case .success(let check):
-                self.apply(check)
-                if case .newer(let release) = check {
-                    alert.messageText = "SiteHop \(release.version) is available"
-                    alert.informativeText = (["You have \(Updates.currentVersion)."] + release.notes).joined(separator: "\n")
-                    alert.addButton(withTitle: "Download…")
-                    alert.addButton(withTitle: "Later")
-                    if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.url) }
-                    return
-                }
-                alert.messageText = "SiteHop is up to date"
-                alert.informativeText = "You have version \(Updates.currentVersion)."
-            }
-            alert.runModal()
+            answer(alert.runModal())
         }
     }
 
@@ -181,7 +228,6 @@ final class Updates {
     /// One request to GitHub: no cookies, no cache, no identifiers beyond the app name and version. Calls back on the main thread.
     private func fetch(_ done: @escaping (Result<ReleaseCheck, Error>) -> Void) {
         checking = true
-        defaults.set(Date(), forKey: lastUpdateCheckKey)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 30
@@ -190,24 +236,30 @@ final class Updates {
         request.httpShouldHandleCookies = false
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("SiteHop/\(Updates.currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("en", forHTTPHeaderField: "Accept-Language")
         let current = Updates.currentVersion
         let session = URLSession(configuration: configuration)
         session.dataTask(with: request) { data, response, error in
             let result: Result<ReleaseCheck, Error>
+            var answered = false
             if let error {
                 result = .failure(ReleaseError("GitHub can’t be reached: \(error.localizedDescription)"))
             } else if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
+                answered = true
                 switch status {
                 case 403, 429: result = .failure(ReleaseError("GitHub is limiting requests right now. Try again later."))
                 case 404: result = .failure(ReleaseError("GitHub has no published release yet."))
                 default: result = .failure(ReleaseError("GitHub answered with HTTP \(status)."))
                 }
             } else {
+                answered = true
                 result = Result { try checkRelease(data ?? Data(), current: current) }
             }
             session.finishTasksAndInvalidate()
             DispatchQueue.main.async {
                 self.checking = false
+                // Only an answer counts as a check; a failed attempt is retried by the hourly timer.
+                if answered { self.defaults.set(Date(), forKey: lastUpdateCheckKey) }
                 done(result)
             }
         }.resume()

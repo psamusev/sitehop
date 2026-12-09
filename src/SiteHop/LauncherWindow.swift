@@ -354,6 +354,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         NSWorkspace.shared.open(requirementsURL)
     }
 
+    /// Asks about automatic update checks if it is due, when the user opens the menu or the window.
+    func offerUpdateChecks() {
+        guard menuActionsEnabled else { return }
+        Updates.shared.offerIfPending(window: window)
+    }
+
     @objc private func checkForUpdates() { Updates.shared.checkAndTell() }
 
     private func installMenu() {
@@ -1218,6 +1224,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     func showWindow() {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak self] in self?.offerUpdateChecks() }
     }
 
     /// Whether the editor holds something other than the saved list; the menu then sends you to the window to decide.
@@ -1529,8 +1536,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 }
                 self.finish(self.rulesFetched ? "\(browser.name) loaded the proxy rules." : "Waiting for \(browser.name) to load the rules…",
                             isError: false)
-                // After the first successful launch, ask once about automatic update checks.
-                DispatchQueue.main.async { Updates.shared.askAboutAutomaticChecks() }
+                // The question about automatic update checks waits for the next time the user opens the menu or window.
+                Updates.shared.launchSucceeded()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
                     guard let self, self.observedApp?.isTerminated == false, !self.rulesFetched, self.pacServer != nil else { return }
                     self.status.stringValue = mode == .usual

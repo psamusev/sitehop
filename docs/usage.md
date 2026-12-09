@@ -64,17 +64,19 @@ Closing the window leaves SiteHop running in the menu bar; quit it from the menu
 SiteHop doesn't update itself. It can tell you when a newer version exists:
 
 - **Check for Updates…** (menu bar menu or SiteHop menu) checks now. The answer is always shown. It only looks at the latest published release; drafts and pre-releases are ignored, and so is anything that isn't newer than the version you run.
-- **Automatic checks are off until you allow them.** After your first successful browser launch SiteHop asks once. You can change the answer any time with **Check Automatically** in the menu bar menu. When on, SiteHop checks when it starts and then at most once a day. Automatic checks stay quiet when they fail (no network, a rate limit); only a check you ask for says it couldn't check.
+- **Automatic checks are off until you allow them.** After your first successful browser launch, SiteHop asks once, the next time you open its menu or window. You can change the answer any time with **Check Automatically** in the menu bar menu. When on, SiteHop checks at most once a day (when it starts or while running). Automatic checks stay quiet when they fail (no network, a rate limit); only a check you ask for says it couldn't check.
 - When a newer version is known, the menu bar menu shows **SiteHop *X.Y.Z* is available**, the first lines of the release notes and **Download…**, which opens the release page in your browser. Nothing is downloaded or installed for you.
 - **To install it,** download the zip from the release page, quit SiteHop (this removes its tunnels), replace SiteHop in Applications with the new one and open it. Releases aren't signed with an Apple Developer ID, so go through **Open Anyway** again, as in [Requirements](requirements.md). Your profiles and settings are kept.
 
 ## Privacy
 
-SiteHop sends nothing to its author and has no account, analytics or tracking. What it contacts:
+SiteHop has no account, analytics or tracking, and sends nothing to its author. It makes network connections in these cases:
 
-- **Your VPN provider**, through the tunnels you set up, for the domains on your lists.
-- **The image registry** (Docker Hub), once, when Docker pulls the Gluetun image.
-- **ipinfo.io**, through each running tunnel, to show the exit address and place.
-- **GitHub (`api.github.com`)**, only for update checks: one request for the latest release of SiteHop. It happens when you click **Check for Updates…**, and once a day at most if you turned on **Check Automatically**. The request carries only what any request carries (your address as GitHub sees it) and the name and version of the app (`SiteHop/<version>`). No identifier, profile, domain or setting is sent, and no cookies are kept.
+- **Domain checks** load `https://<domain>/` for each domain on a list twice: through the profile's tunnel, and directly over your normal connection, so the site sees your own address. This happens when a tunnel becomes ready, when you click **Check Domains**, and every 10 minutes while SiteHop runs.
+- **The exit address and place** of each running tunnel are looked up through the tunnel at `ipinfo.io`, and at `api.ipify.org` if that fails.
+- **VPN server host names** from your profile are resolved with your system's DNS, to list and switch servers.
+- **Docker Hub:** when the Gluetun image isn't on your machine, Docker pulls it.
+- **The Gluetun container** makes its own connections through the tunnel with Gluetun's default settings, such as DNS over TLS to Cloudflare for the proxied host names, a public-address lookup, a version check against GitHub, health-check connections and blocklist downloads. SiteHop doesn't change these; see the [Gluetun wiki](https://github.com/qdm12/gluetun-wiki) for what it does.
+- **GitHub (`api.github.com`)**, for update checks only: one request for the latest release of SiteHop, when you click **Check for Updates…** and, if you turned on **Check Automatically**, when SiteHop starts and then at most once a day. GitHub sees your IP address and the request: `SiteHop/<version>` as the User-Agent, `Accept-Language: en`, and the standard headers the system adds to any request. SiteHop sends no identifier, profile, domain or setting, and keeps no cookies.
 
 See [Troubleshooting](troubleshooting.md) when a site doesn't load, and [How SiteHop works](how-it-works.md) for what happens behind each step.
