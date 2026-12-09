@@ -60,7 +60,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let detailsBox = NSStackView()
     private let detailsText = NSTextView()
     private let checkAgainButton = NSButton()
-    /// Why the bottom button is there: the running browser has old rules, or opening it restarts it.
+    /// Why the bottom button is there: the running browser has old rules, or opening it relaunches it.
     private let relaunchNote = NSTextField(wrappingLabelWithString: "")
     private let launch = NSButton()
     private let status = NSTextField(wrappingLabelWithString: "")
@@ -551,7 +551,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// The browser started from here carries SiteHop's rules until it restarts: once the tunnels stop, the listed
-    /// sites stop loading in it. Asks what to do with it before quitting; the usual profile is best restarted normally.
+    /// sites stop loading in it. Asks what to do with it before quitting; the usual profile is best relaunched normally.
     private func askAboutBrowser(_ app: NSRunningApplication, _ browser: Browser, mode: BrowserMode) {
         let name = browser.name
         let alert = NSAlert()
@@ -562,11 +562,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         switch mode {
         case .usual:
-            alert.messageText = "Restart \(name) without SiteHop?"
-            alert.informativeText = "\(name) is running with SiteHop’s rules. Once SiteHop quits, the listed sites stop loading there until \(name) restarts. Restarting it now brings back your tabs and leaves \(name) as it was before SiteHop."
+            alert.messageText = "Relaunch \(name) without SiteHop?"
+            alert.informativeText = "\(name) is running with SiteHop’s rules. Once SiteHop quits, the listed sites stop loading there until \(name) relaunches. Relaunching it now brings back your tabs and leaves \(name) as it was before SiteHop."
             choices = [
-                ("Restart \(name)", { [weak self] in
-                    self?.status.stringValue = "Restarting \(name)…"
+                ("Relaunch \(name)", { [weak self] in
+                    self?.status.stringValue = "Relaunching \(name)…"
                     self?.quit([app]) { self?.reopenWithoutRules(browser) { self?.terminateUnlessSystemQuit() } }
                 }),
                 ("Quit \(name)", { [weak self] in self?.quit([app]) { self?.terminateUnlessSystemQuit() } }),
@@ -627,7 +627,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if !onlyAdded.isEmpty { parts.append("\(listDomains(onlyAdded)) \(onlyAdded.count == 1 ? "isn’t" : "aren’t") routed yet") }
         if !onlyRemoved.isEmpty { parts.append("\(listDomains(onlyRemoved)) \(onlyRemoved.count == 1 ? "is" : "are") still routed") }
         if !moved.isEmpty { parts.append("\(listDomains(moved)) still \(moved.count == 1 ? "goes" : "go") through the old VPN port") }
-        return "\(browser.name) still uses the old list: \(parts.joined(separator: "; ")). Restart it to apply."
+        return "\(browser.name) still uses the old list: \(parts.joined(separator: "; ")). Relaunch it to apply."
     }
 
     // MARK: Profiles
@@ -1402,7 +1402,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Open or Restart the browser in the menu: the same as the window's button.
+    /// Open or Relaunch the browser in the menu: the same as the window's button.
     func launchFromMenu() {
         guard menuActionsEnabled, launch.isEnabled else { return }
         launchedFromMenu = true
@@ -1502,7 +1502,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         settingsWindow?.refresh()
     }
 
-    /// The bottom of the window: Open Chrome when the browser doesn't have SiteHop's rules, Restart Chrome with a reason
+    /// The bottom of the window: Open Chrome when the browser doesn't have SiteHop's rules, Relaunch Chrome with a reason
     /// when it has old ones, nothing when everything is current, and a note when no supported browser is installed.
     private func updateBrowserTexts() {
         replaceUninstalledBrowser()
@@ -1520,24 +1520,26 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let sameChoice = observedBrowser == browser && observedMode == mode
         let hasRules = ours && launchedRoutes != nil && pacServer != nil && !(rulesLate && !rulesFetched)
         var reason: String?
+        // Opening a browser whose usual profile already runs quits it first, so the button says Relaunch.
+        let openVerb = mode == .usual && !browser.runningUsual().isEmpty ? "Relaunch" : "Open"
         if ours, !sameChoice, let old = observedBrowser {
-            launch.title = "Open \(browser.name)"
+            launch.title = "\(openVerb) \(browser.name)"
             reason = "You chose \(browser.name) in Settings. Opening it quits the \(old.name) that has SiteHop’s rules."
         } else if ours, launchedRoutes != nil, pacServer != nil, rulesLate, !rulesFetched {
-            launch.title = "Restart \(browser.name)"
+            launch.title = "Relaunch \(browser.name)"
         } else if ours, !hasRules {
-            launch.title = "Restart \(browser.name)"
-            reason = "\(browser.name) runs without this session’s rules. Restart it so the sites go through the VPNs."
+            launch.title = "Relaunch \(browser.name)"
+            reason = "\(browser.name) runs without this session’s rules. Relaunch it so the sites go through the VPNs."
         } else if ours {
-            launch.title = "Restart \(browser.name)"
+            launch.title = "Relaunch \(browser.name)"
             reason = oldListReason(browser)
         } else {
-            launch.title = "Open \(browser.name)"
-            if mode == .usual, !browser.runningUsual().isEmpty {
-                reason = "\(browser.name) is open without SiteHop’s rules. Opening restarts it with your tabs."
+            launch.title = "\(openVerb) \(browser.name)"
+            if openVerb == "Relaunch" {
+                reason = "\(browser.name) is open without SiteHop’s rules. Relaunching keeps your tabs."
             }
         }
-        // Nothing to do while the browser runs with the current rules; the menu bar still offers Restart.
+        // Nothing to do while the browser runs with the current rules; the menu bar still offers Relaunch.
         launch.isHidden = hasRules && sameChoice && routeChange() == nil
         relaunchNote.stringValue = reason ?? ""
         relaunchNote.isHidden = reason == nil
@@ -1683,7 +1685,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func launchBrowser(_ browser: Browser, at app: URL, mode: BrowserMode, pacURL: String) {
         if mode == .usual && !browser.runningUsual().isEmpty {
             pacServer = nil
-            finish("\(browser.name) opened again before the rules were ready. Click Restart.")
+            finish("\(browser.name) opened again before the rules were ready. Click Relaunch.")
             return
         }
         if mode == .separate {
@@ -1720,7 +1722,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     guard let self, self.observedApp?.isTerminated == false, !self.rulesFetched, self.pacServer != nil else { return }
                     self.status.stringValue = mode == .usual
                         ? "\(browser.name) hasn’t loaded the rules. Check for another proxy extension."
-                        : "\(browser.name) hasn’t loaded the rules. Restart it from here."
+                        : "\(browser.name) hasn’t loaded the rules. Relaunch it from here."
                     self.rulesLate = true
                     self.updateBrowserTexts()
                 }

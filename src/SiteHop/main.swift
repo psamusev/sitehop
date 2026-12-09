@@ -75,7 +75,7 @@ case "--set-domains":
         if let summary = change.summary {
             print("\(summary).")
             if !change.added.isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or click Check Sites in the menu bar.") }
-            print("A browser started from SiteHop keeps its old rules until you restart it from SiteHop.")
+            print("A browser started from SiteHop keeps its old rules until you relaunch it from SiteHop.")
         }
     } catch { fail(error) }
 
