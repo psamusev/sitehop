@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { workspace, write, zip, mode, sampleProfile, sampleFiles } from './helpers.js';
 
 const unpacked = () => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('SiteHop-import-'));
@@ -96,4 +97,36 @@ test('profiles that run programs or are broken are rejected', (t) => {
   }
   write(path.join(bad, 'empty.zip'), 'not a zip');
   assert.equal(run(['--convert-profile', path.join(bad, 'empty.zip')]).status, 1);
+});
+
+test('credential files are excluded from backups, settings are not', (t) => {
+  const { work, data, run } = workspace(t);
+  const plain = path.join(work, 'plain');
+  write(path.join(plain, 'a.ovpn'), sampleProfile);
+  for (const name of sampleFiles) write(path.join(plain, name), `data ${name}\n`);
+  const stored = path.join(data, 'profiles', 'Backup');
+  // tmutil can't be used: it reports everything under the temp folder as excluded already.
+  const attribute = 'com.apple.metadata:com_apple_backup_excludeItem';
+  const excluded = (file) => spawnSync('xattr', ['-p', attribute, file]).status === 0;
+  const credentials = ['openvpn_user', 'openvpn_password', 'openvpn'];
+  const check = (label) => {
+    for (const file of credentials) assert.ok(excluded(path.join(stored, file)), `${label}: ${file}`);
+    assert.ok(!excluded(path.join(stored, 'settings.json')), `${label}: settings.json`);
+  };
+
+  assert.equal(run(['--import-profile', path.join(plain, 'a.ovpn'), 'Backup'], 'u\np\n').status, 0);
+  fs.writeFileSync(path.join(stored, 'settings.json'), '{}\n');
+  check('import');
+
+  // Re-importing keeps the settings and excludes the new credentials.
+  assert.equal(run(['--import-profile', path.join(plain, 'a.ovpn'), 'Backup'], 'u2\np2\n').status, 0);
+  check('re-import');
+
+  // A profile imported by an earlier version is covered when profiles load.
+  for (const file of ['openvpn_user', 'openvpn_password', 'openvpn']) {
+    execFileSync('xattr', ['-d', attribute, path.join(stored, file)]);
+  }
+  assert.ok(!excluded(path.join(stored, 'openvpn_user')));
+  assert.equal(run(['--list-profiles']).status, 0);
+  check('existing profile');
 });

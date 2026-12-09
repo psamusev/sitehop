@@ -18,5 +18,6 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 - Launch the browser with your usual profile (tabs restored) or a separate SiteHop profile with its own logins.
 - On quit, an offer to restart or quit the browser so it doesn't keep SiteHop's rules, and removal of every container and network.
 - Command-line tools for scripting and diagnosing tunnels.
+- Credentials, certificates and keys are excluded from Time Machine and other backups; domain lists and settings stay in them.
 
 [Unreleased]: https://github.com/psamusev/sitehop/commits/main
