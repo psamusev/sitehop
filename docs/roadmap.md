@@ -21,7 +21,7 @@ Version 1.0.0 is the first public release: the repository becomes public and the
 | [#5](https://github.com/psamusev/sitehop/issues/5) Automatic builds and releases | GitHub Actions: tests on every push, and a release build for every version tag |
 | [#13](https://github.com/psamusev/sitehop/issues/13) Walk through the documentation | Read every page as a new user and a new contributor: correct, concise, easy to navigate, relevant to its reader |
 | [#6](https://github.com/psamusev/sitehop/issues/6) Test the app by hand | Go through the whole app on a clean Mac account, other browsers and other Docker engines |
-| [#7](https://github.com/psamusev/sitehop/issues/7) Release version 1.0.0 | The last step: set the version, tag `v1.0.0`, publish |
+| [#7](https://github.com/psamusev/sitehop/issues/7) Release version 1.0.0 | The last step: run the **Release** workflow for 1.0.0 |
 
 ## After the first release
 

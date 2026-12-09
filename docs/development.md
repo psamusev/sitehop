@@ -35,7 +35,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [src/AppIcon.png](../src/AppIcon.png) and [src/AppIcon.icns](../src/AppIcon.icns) | Icon artwork and macOS bundle icon |
 | [tests/e2e/](../tests/e2e/) | End-to-end tests that run the built app, written as ES modules for Node's test runner (see [Test](#test)) |
 | [package.json](../package.json) | Declares the minimum Node.js version and the `npm test` script. The tests have no npm dependencies |
-| [.github/workflows/](../.github/workflows/) | GitHub Actions: `tests.yml` and `release.yml` (see [Continuous integration](#continuous-integration) and [Release](#release)) |
+| [.github/workflows/](../.github/workflows/) | GitHub Actions: `tests.yml`, `promote.yml` (the Release button), `release.yml` and `publish.yml` (see [Continuous integration](#continuous-integration) and [Release](#release)) |
 | [build.sh](../build.sh) | Compiles, bundles, and ad hoc signs the app |
 | [Package.swift](../Package.swift) | For editors only: tells SourceKit-LSP that `src/SiteHop` is one module. `build.sh` remains the build |
 | [.vscode/](../.vscode/) | VS Code tasks, debug configurations and recommended extensions (see [VS Code](#vs-code)) |
@@ -96,12 +96,20 @@ The live checks in [Command-line tools](command-line.md) and [Troubleshooting](t
 
 ## Release
 
-[release.yml](../.github/workflows/release.yml) runs for every tag that starts with `v`. To release a version:
+The normal way to release is the **Release** workflow ([promote.yml](../.github/workflows/promote.yml)): open **Actions → Release → Run workflow**, choose `main`, and optionally type a version (`X.Y.Z`). Leave it empty to raise the patch number of `CFBundleShortVersionString`. The workflow refuses to run unless all of these hold:
 
-1. Set `CFBundleShortVersionString` in [src/Info.plist](../src/Info.plist) to the version, and move the **Unreleased** entries in [CHANGELOG.md](../CHANGELOG.md) to a `## [<version>]` section. Merge to `main`.
-2. Tag the merge commit and push the tag: `git tag v1.0.0 && git push origin v1.0.0`.
+- it runs on `main`;
+- the version is `X.Y.Z`, strictly greater than the current one;
+- the tag `vX.Y.Z` does not exist locally or on the remote;
+- [CHANGELOG.md](../CHANGELOG.md) has entries under **Unreleased**.
 
-The workflow fails unless the tag is `v` plus `CFBundleShortVersionString`. It then builds with `./build.sh` (Apple silicon only, not `UNIVERSAL=1`, as [Requirements](requirements.md) says), runs `npm test`, zips the app with `ditto -c -k --keepParent bin/SiteHop.app SiteHop-<version>.zip` (not `zip`, so the signature and extended attributes survive), and creates a GitHub release with that zip. The release notes give the zip's SHA-256 checksum, the **Open Anyway** step for the ad hoc signature, and the matching CHANGELOG section. A release is published at once, not as a draft or pre-release. If a run fails after the tag was pushed, fix the cause, delete the tag (`git push --delete origin v1.0.0` and `git tag -d v1.0.0`) and tag again.
+It then sets `CFBundleShortVersionString` in [src/Info.plist](../src/Info.plist) to the version and adds 1 to `CFBundleVersion`; moves the **Unreleased** entries to a `## [<version>] - <date>` section (any note before the first `###` heading stays out of it), leaves **Unreleased** empty, and updates the link references at the bottom; builds with `./build.sh` and runs `npm test`, with nothing committed yet, so a failure pushes nothing; commits "Release <version>" as `github-actions[bot]`, creates the annotated tag `v<version>`, and pushes both to `main` in one atomic push. Last, it calls [publish.yml](../.github/workflows/publish.yml) to publish the release. The version and changelog logic is in [.github/scripts/release.mjs](../.github/scripts/release.mjs), which you can run by hand on a copy of the files.
+
+The workflow **commits directly to `main`**. If branch protection that requires pull requests is added later, give the workflow a bypass (for example a ruleset bypass for GitHub Actions), or it can no longer release. Only one release runs at a time; a second run waits for the first.
+
+A tag pushed by hand still works: [release.yml](../.github/workflows/release.yml) runs for every tag that starts with `v` and calls the same publish workflow. To release that way, set `CFBundleShortVersionString` in `src/Info.plist` to the version, move the **Unreleased** entries to a `## [<version>]` section, merge to `main`, then tag the merge commit and push the tag: `git tag v1.0.0 && git push origin v1.0.0`. A tag pushed by the **Release** workflow with the built-in token starts no other workflow, which is why it calls publish.yml itself.
+
+[publish.yml](../.github/workflows/publish.yml) checks out the tag and fails unless the tag is `v` plus `CFBundleShortVersionString`. It then builds with `./build.sh` (Apple silicon only, not `UNIVERSAL=1`, as [Requirements](requirements.md) says), runs `npm test`, zips the app with `ditto -c -k --keepParent bin/SiteHop.app SiteHop-<version>.zip` (not `zip`, so the signature and extended attributes survive), and creates a GitHub release with that zip. The release notes give the zip's SHA-256 checksum, the **Open Anyway** step for the ad hoc signature, and the matching CHANGELOG section. A release is published at once, not as a draft or pre-release. If a run fails after the tag was pushed, fix the cause, delete the tag (`git push --delete origin v1.0.0` and `git tag -d v1.0.0`) and release again; if the **Release** workflow had already pushed its commit, the next run needs a version greater than the one in `src/Info.plist`, or push the tag by hand as above.
 
 Developer ID signing and notarization can be added to this workflow in a later release, once there is a paid Apple Developer account.
 
