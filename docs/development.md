@@ -35,6 +35,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [src/AppIcon.png](../src/AppIcon.png) and [src/AppIcon.icns](../src/AppIcon.icns) | Icon artwork and macOS bundle icon |
 | [tests/e2e/](../tests/e2e/) | End-to-end tests that run the built app, written as ES modules for Node's test runner (see [Test](#test)) |
 | [package.json](../package.json) | Declares the minimum Node.js version and the `npm test` script. The tests have no npm dependencies |
+| [.github/workflows/](../.github/workflows/) | GitHub Actions: `tests.yml` and `release.yml` (see [Continuous integration](#continuous-integration) and [Release](#release)) |
 | [build.sh](../build.sh) | Compiles, bundles, and ad hoc signs the app |
 | [Package.swift](../Package.swift) | For editors only: tells SourceKit-LSP that `src/SiteHop` is one module. `build.sh` remains the build |
 | [.vscode/](../.vscode/) | VS Code tasks, debug configurations and recommended extensions (see [VS Code](#vs-code)) |
@@ -88,6 +89,21 @@ npm test
 | [tests/e2e/helpers.js](../tests/e2e/helpers.js) | Shared workspace, runner and PAC evaluation |
 
 The live checks in [Command-line tools](command-line.md) and [Troubleshooting](troubleshooting.md) do use Docker and the real tunnels.
+
+## Continuous integration
+
+[tests.yml](../.github/workflows/tests.yml) runs on every push and pull request on a macOS 15 Apple silicon runner: it sets up Node.js 24, runs `./build.sh` and then `npm test`. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The third-party actions (`actions/checkout`, `actions/setup-node`) are pinned to full commit SHAs with the version in a comment; update them by hand, checking each new release.
+
+## Release
+
+[release.yml](../.github/workflows/release.yml) runs for every tag that starts with `v`. To release a version:
+
+1. Set `CFBundleShortVersionString` in [src/Info.plist](../src/Info.plist) to the version, and move the **Unreleased** entries in [CHANGELOG.md](../CHANGELOG.md) to a `## [<version>]` section. Merge to `main`.
+2. Tag the merge commit and push the tag: `git tag v1.0.0 && git push origin v1.0.0`.
+
+The workflow fails unless the tag is `v` plus `CFBundleShortVersionString`. It then builds with `./build.sh` (Apple silicon only, not `UNIVERSAL=1`, as [Requirements](requirements.md) says), runs `npm test`, zips the app with `ditto -c -k --keepParent bin/SiteHop.app SiteHop-<version>.zip` (not `zip`, so the signature and extended attributes survive), and creates a GitHub release with that zip. The release notes give the zip's SHA-256 checksum, the **Open Anyway** step for the ad hoc signature, and the matching CHANGELOG section. A release is published at once, not as a draft or pre-release. If a run fails after the tag was pushed, fix the cause, delete the tag (`git push --delete origin v1.0.0` and `git tag -d v1.0.0`) and tag again.
+
+Developer ID signing and notarization can be added to this workflow in a later release, once there is a paid Apple Developer account.
 
 ## VS Code
 

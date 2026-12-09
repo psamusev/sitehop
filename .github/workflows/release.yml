@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write # create the release and upload the zip
+
+jobs:
+  release:
+    name: Build, test and publish
+    runs-on: macos-15 # Apple silicon
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check the tag against the app version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' src/Info.plist)
+          if [[ "$TAG" != "v$version" ]]; then
+            echo "::error::Tag $TAG does not match CFBundleShortVersionString $version in src/Info.plist (expected v$version)."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # Not UNIVERSAL=1: releases are arm64 builds, as docs/requirements.md says. The Intel slice only runs
+      # through Rosetta on Apple silicon, which macOS 28 drops, and it has never run on an Intel Mac.
+      - name: Build
+        run: ./build.sh
+
+      - name: Test
+        run: npm test
+
+      - name: Zip
+        run: |
+          # ditto, not zip, keeps the signature and extended attributes.
+          ditto -c -k --keepParent bin/SiteHop.app "SiteHop-$VERSION.zip"
+          shasum -a 256 "SiteHop-$VERSION.zip" | tee checksum.txt
+
+      - name: Write release notes
+        run: |
+          checksum=$(awk '{print $1}' checksum.txt)
+          requirements="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/requirements.md"
+          {
+            echo "## Install"
+            echo
+            echo "Unzip \`SiteHop-$VERSION.zip\` and move **SiteHop** to your Applications folder. It needs macOS 13 or later on Apple silicon and a Docker engine; see [Requirements]($requirements)."
+            echo
+            echo "This build is signed ad hoc, not with an Apple Developer ID, so macOS blocks the first open. Open **System Settings → Privacy & Security** and click **Open Anyway** next to the SiteHop message. [Requirements]($requirements) has the details."
+            echo
+            echo "## SHA-256"
+            echo
+            echo "\`\`\`"
+            echo "$checksum  SiteHop-$VERSION.zip"
+            echo "\`\`\`"
+            echo
+            echo "Check it with \`shasum -a 256 SiteHop-$VERSION.zip\`."
+            # The matching CHANGELOG.md section, if there is one.
+            changes=$(awk -v v="$VERSION" '
+              /^## \[/ { if (found) exit; found = index($0, "## [" v "]") == 1; next }
+              found { print }
+            ' CHANGELOG.md)
+            if [[ -n "${changes//[[:space:]]/}" ]]; then
+              echo
+              echo "## Changes"
+              echo "$changes"
+            fi
+          } > notes.md
+          cat notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "SiteHop-$VERSION.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "SiteHop $VERSION" \
+            --notes-file notes.md

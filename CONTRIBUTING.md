@@ -30,7 +30,7 @@ Report security problems privately through **Security → Report a vulnerability
 
 1. For anything bigger than a small fix, open or comment on an issue first, so we can agree on the approach.
 2. Branch from `main` and keep the change focused on one thing.
-3. Run `./build.sh` and `npm test`. Add or update a test in [tests/e2e/](tests/e2e/) when you change a command-line tool, the PAC or profile handling. For changes to the window, say in the pull request what you tried by hand.
+3. Run `./build.sh` and `npm test`; the same two steps run on every pull request in GitHub Actions (see [Continuous integration](docs/development.md#continuous-integration)). Add or update a test in [tests/e2e/](tests/e2e/) when you change a command-line tool, the PAC or profile handling. For changes to the window, say in the pull request what you tried by hand.
 4. Update the docs the change affects, and add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
 5. Open the pull request against `main`, linking the issue it closes (`Fixes #12`).
 
