@@ -91,7 +91,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func show(_ tab: Tab? = nil, vpn: String? = nil) {
         if let tab { tabs.selectedTabViewItemIndex = tab.rawValue }
-        refresh()
+        // Looks for browsers again, which refreshes this window too.
+        launcher.browserChoiceChanged()
         if let vpn, ProfileStore.names().contains(vpn) { showServers(of: vpn) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)

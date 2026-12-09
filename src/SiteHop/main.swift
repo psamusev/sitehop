@@ -75,7 +75,7 @@ case "--set-domains":
         if let summary = change.summary {
             print("\(summary).")
             if !change.added.isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or click Check Domains in the window.") }
-            print("A browser started from SiteHop keeps its old rules until you relaunch it.")
+            print("A browser started from SiteHop keeps its old rules until you restart it from SiteHop.")
         }
     } catch { fail(error) }
 
@@ -120,6 +120,22 @@ case "--import-profile":
                               user: input.first ?? "", password: input.count > 1 ? input[1] : "")
         if UserDefaults.standard.string(forKey: selectedProfileKey) == nil { ProfileStore.selected = name }
         print("Imported \(name)")
+    } catch { fail(error) }
+
+case "--rename-profile":
+    // --rename-profile <name> <new name>: keeps the domains, port, credentials and servers.
+    do {
+        guard arguments.count >= 3 else { throw SetupError("Usage: --rename-profile <name> <new name>") }
+        let newName = ProfileStore.cleanName(arguments[2])
+        if let warning = try ProfileStore.rename(arguments[1], to: newName) { print("Warning: \(warning)") }
+        print("Renamed \(arguments[1]) to \(newName)")
+    } catch { fail(error) }
+
+case "--site-host":
+    // --site-host <text>: the site that "Add a site" makes of a typed domain or pasted link.
+    do {
+        guard arguments.count >= 2 else { throw SetupError("Usage: --site-host <text>") }
+        print(try siteHost(arguments[1]))
     } catch { fail(error) }
 
 case "--delete-profile":

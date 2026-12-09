@@ -44,7 +44,8 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | Source file | Contents |
 | --- | --- |
 | [main.swift](../src/SiteHop/main.swift) | Command-line tools, and the app start when there are no arguments |
-| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window: profiles, domain editor, per-profile runs, checks, server switching, the 10-minute watch, browser launch |
+| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, browser launch |
+| [MainWindowViews.swift](../src/SiteHop/MainWindowViews.swift) | The window's sidebar of VPNs and its site rows |
 | [SettingsWindow.swift](../src/SiteHop/SettingsWindow.swift) | The Settings window (General, Browser, Advanced) and the login item |
 | [ServersPane.swift](../src/SiteHop/ServersPane.swift) | A profile's server list in Settings → Advanced, and the import sheet's zip choice |
 | [Browser.swift](../src/SiteHop/Browser.swift) | Known Chromium browsers, usual and separate modes, launch arguments |

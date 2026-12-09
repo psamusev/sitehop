@@ -37,9 +37,9 @@ enum OverallState: String {
     var summary: String {
         switch self {
         case .none: return "nothing is running"
-        case .ok: return "every tunnel works"
+        case .ok: return "every site works"
         case .working: return "working…"
-        case .failing: return "a site or tunnel fails"
+        case .failing: return "something doesn’t work"
         }
     }
 }
@@ -58,12 +58,12 @@ func overallState(_ healths: [ProfileHealth]) -> OverallState {
 struct StatusProfile {
     let name: String
     let health: ProfileHealth
-    /// "all domains load", "starting…" and so on.
+    /// "every site works", "connecting…" and so on.
     let state: String
     /// The place the tunnel's traffic leaves from, such as "Frankfurt, DE"; nil when unknown.
     let exitPlace: String?
     let server: String?
-    /// Whether Check Domains and Switch Server apply right now.
+    /// Whether Check Sites and Switch Server apply right now.
     let canCheck: Bool
     let canSwitch: Bool
 }
@@ -132,11 +132,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        // Installing or removing a browser shows here without a restart.
+        launcher.browserChoiceChanged()
         let profiles = launcher.statusProfiles()
         let state = overallState(profiles.map(\.health))
-        let header = NSMenuItem(title: "SiteHop: " + state.summary, action: nil, keyEquivalent: "")
+        // Status lines are enabled and open the window, so macOS draws their text in the normal colour, not greyed out.
+        let header = NSMenuItem(title: "SiteHop: " + state.summary, action: #selector(openWindow), keyEquivalent: "")
+        header.target = self
         header.image = StatusMenu.dot(state.color)
-        header.isEnabled = false
         menu.addItem(header)
         menu.addItem(.separator())
 
@@ -157,21 +160,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
 
         if profiles.isEmpty {
-            let none = NSMenuItem(title: "No profiles. Open SiteHop… to import one.", action: nil, keyEquivalent: "")
+            let none = NSMenuItem(title: "No VPNs. Open SiteHop… to add one.", action: nil, keyEquivalent: "")
             none.isEnabled = false
             menu.addItem(none)
         }
         for profile in profiles {
-            let color: NSColor
-            switch profile.health {
-            case .off, .stopped: color = .systemGray
-            case .working: color = .systemOrange
-            case .ok: color = .systemGreen
-            case .failing: color = .systemRed
-            }
-            let line = NSMenuItem(title: "\(profile.name): \(profile.state)", action: nil, keyEquivalent: "")
-            line.image = StatusMenu.dot(color)
-            line.isEnabled = false
+            let line = NSMenuItem(title: "\(profile.name): \(profile.state)", action: #selector(openVPN(_:)), keyEquivalent: "")
+            line.target = self
+            line.representedObject = profile.name
+            line.image = StatusMenu.dot(profile.health.color)
             menu.addItem(line)
             let details = [profile.exitPlace.map { "Exit \($0)" }, profile.server.map { "Server \($0)" }].compactMap { $0 }
             if !details.isEmpty {
@@ -183,7 +180,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
-        let check = NSMenuItem(title: "Check Domains", action: #selector(checkDomains), keyEquivalent: "")
+        let check = NSMenuItem(title: "Check Sites", action: #selector(checkDomains), keyEquivalent: "")
         check.target = self
         check.isEnabled = profiles.contains(where: \.canCheck)
         menu.addItem(check)
@@ -212,6 +209,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         launch.target = self
         launch.isEnabled = launcher.statusLaunchEnabled
         menu.addItem(launch)
+        if !launcher.hasBrowser {
+            let none = NSMenuItem(title: "No supported browser installed", action: nil, keyEquivalent: "")
+            none.indentationLevel = 1
+            none.isEnabled = false
+            menu.addItem(none)
+        }
         menu.addItem(.separator())
 
         let open = NSMenuItem(title: "Open SiteHop…", action: #selector(openWindow), keyEquivalent: "")
@@ -260,6 +263,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func launchBrowser() { launcher.launchFromMenu() }
     @objc private func openWindow() { launcher.showWindow() }
+    @objc private func openVPN(_ sender: NSMenuItem) { (sender.representedObject as? String).map(launcher.showVPN) }
     @objc private func openSettings() { launcher.showSettings() }
 
     @objc private func showAbout() {
