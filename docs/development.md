@@ -50,6 +50,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [PACServer.swift](../src/SiteHop/PACServer.swift) | The loopback server for the PAC |
 | [Profiles.swift](../src/SiteHop/Profiles.swift) | OpenVPN profile conversion, `.zip` unpacking, profile storage |
 | [Settings.swift](../src/SiteHop/Settings.swift) | Per-profile domains and port |
+| [Storage.swift](../src/SiteHop/Storage.swift) | Reading and writing `settings.json` and `servers.json`: format version, atomic writes, moving aside unreadable files |
 | [ServerPool.swift](../src/SiteHop/ServerPool.swift) | DNS resolution, server lists, ranking, the runtime `profile.conf` |
 | [Gluetun.swift](../src/SiteHop/Gluetun.swift) | Compose projects, per-profile lock, start, stop, server tests |
 | [Tunnel.swift](../src/SiteHop/Tunnel.swift) | One profile's tunnel state for the window |

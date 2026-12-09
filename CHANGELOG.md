@@ -19,5 +19,7 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 - On quit, an offer to restart or quit the browser so it doesn't keep SiteHop's rules, and removal of every container and network.
 - Command-line tools for scripting and diagnosing tunnels.
 - Credentials, certificates and keys are excluded from Time Machine and other backups; domain lists and settings stay in them.
+- Saved domain lists and server lists carry a format version and are written atomically, so a crash never leaves half a file. A later version can add fields without losing anyone's lists, and a file from a newer SiteHop is refused instead of misread.
+- A saved file that can't be read is moved aside as `<name>.unreadable-<date>` and the profile starts fresh; the window and the command line say which profile it was.
 
 [Unreleased]: https://github.com/psamusev/sitehop/commits/main
