@@ -45,7 +45,8 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | --- | --- |
 | [main.swift](../src/SiteHop/main.swift) | Command-line tools, and the app start when there are no arguments |
 | [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window: profiles, domain editor, per-profile runs, checks, server switching, the 10-minute watch, browser launch |
-| [ServersSheet.swift](../src/SiteHop/ServersSheet.swift) | The Servers… sheet, and the import sheet's zip choice |
+| [SettingsWindow.swift](../src/SiteHop/SettingsWindow.swift) | The Settings window (General, Browser, Advanced) and the login item |
+| [ServersPane.swift](../src/SiteHop/ServersPane.swift) | A profile's server list in Settings → Advanced, and the import sheet's zip choice |
 | [Browser.swift](../src/SiteHop/Browser.swift) | Known Chromium browsers, usual and separate modes, launch arguments |
 | [Domains.swift](../src/SiteHop/Domains.swift) | Domain validation, routes across profiles, overlap detection, PAC generation |
 | [PACServer.swift](../src/SiteHop/PACServer.swift) | The loopback server for the PAC |

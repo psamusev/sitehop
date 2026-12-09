@@ -50,16 +50,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private let status = NSTextField(wrappingLabelWithString: "")
     private let profiles = NSPopUpButton()
     private let importButton = NSButton()
-    private let serversButton = NSButton()
     private let deleteButton = NSButton()
     private let tunnelStatus = NSTextField(wrappingLabelWithString: "")
     private let checkButton = NSButton()
     private let checkResults = NSTextField(wrappingLabelWithString: "")
     private let overlapNote = NSTextField(wrappingLabelWithString: "")
-    private let browserPopup = NSPopUpButton()
-    private let modePopup = NSPopUpButton()
+    /// Shown only when no supported browser is installed.
     private let note = NSTextField(wrappingLabelWithString: "")
-    private var browsers: [Browser] = []
     private var runs: [String: ProfileRun] = [:]
     /// The profile whose domains the editor shows.
     private var selectedName: String?
@@ -75,7 +72,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private var launchingRoutes: [Route] = []
     /// The profile whose check must finish before the launch the user asked for continues; cleared when the user does anything else.
     private var launchAfterCheck: String?
-    private var serversSheet: ServersSheet?
+    /// Created the first time Settings opens.
+    private var settingsWindow: SettingsWindow?
     /// Why docker or Compose can't run tunnels; nil when they can. Launch and Test All Servers wait for it to clear.
     private(set) var dockerMissing: String?
     private var dockerChecking = false
@@ -153,15 +151,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         importButton.bezelStyle = .rounded
         importButton.target = self
         importButton.action = #selector(chooseProfileFile)
-        serversButton.title = "Servers…"
-        serversButton.bezelStyle = .rounded
-        serversButton.target = self
-        serversButton.action = #selector(showServers)
         deleteButton.title = "Delete…"
         deleteButton.bezelStyle = .rounded
         deleteButton.target = self
         deleteButton.action = #selector(deleteProfileClicked)
-        let profileRow = NSStackView(views: [profileLabel, profiles, importButton, serversButton, deleteButton])
+        let profileRow = NSStackView(views: [profileLabel, profiles, importButton, deleteButton])
         profileRow.alignment = .centerY
         profileRow.spacing = 10
         tunnelStatus.font = .systemFont(ofSize: 12)
@@ -194,24 +188,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         overlapNote.textColor = .systemOrange
         overlapNote.isHidden = true
 
-        let browserLabel = NSTextField(labelWithString: "Browser")
-        browserLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        browsers = Browser.installed()
-        if browsers.isEmpty {
-            browserPopup.addItem(withTitle: "No Chromium browser found")
-            browserPopup.isEnabled = false
-        } else {
-            browsers.forEach { browserPopup.addItem(withTitle: $0.name) }
-            if let saved = Browser.saved, let index = browsers.firstIndex(of: saved) { browserPopup.selectItem(at: index) }
-        }
-        browserPopup.target = self
-        browserPopup.action = #selector(browserChanged)
-        modePopup.target = self
-        modePopup.action = #selector(modeChanged)
-        let browserRow = NSStackView(views: [browserLabel, browserPopup, modePopup])
-        browserRow.alignment = .centerY
-        browserRow.spacing = 10
-        note.textColor = .secondaryLabelColor
+        note.textColor = .systemOrange
         note.font = .systemFont(ofSize: 12)
         launch.bezelStyle = .rounded
         launch.keyEquivalent = "\r"
@@ -242,7 +219,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         dockerBanner.isHidden = true
 
         let stack = NSStackView(views: [title, description, dockerBanner, profileRow, tunnelStatus, domainsRow, scroll, overlapNote,
-                                        checkResults, browserRow, note, relaunchNote, row])
+                                        checkResults, note, relaunchNote, row])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -269,7 +246,6 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             scroll.heightAnchor.constraint(equalToConstant: 105),
             overlapNote.widthAnchor.constraint(equalTo: stack.widthAnchor),
             checkResults.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            browserPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 150),
             note.widthAnchor.constraint(equalTo: stack.widthAnchor),
             relaunchNote.widthAnchor.constraint(equalTo: stack.widthAnchor),
             row.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -283,7 +259,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         selectProfile(ProfileStore.selected)
         statusMenu = StatusMenu(launcher: self)
         var needsWindow = false
-        if let browser = browsers.first(where: { $0.runningSeparate() != nil }), let leftover = browser.runningSeparate() {
+        if let browser = Browser.installed().first(where: { $0.runningSeparate() != nil }), let leftover = browser.runningSeparate() {
             // Its PAC server ended with the previous launcher session, so its rules no longer load.
             observedApp = leftover
             observedBrowser = browser
@@ -310,6 +286,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         // Installing docker and coming back works without a restart.
         checkDocker()
         NotificationCenter.default.addObserver(self, selector: #selector(checkDocker),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
+        // So is installing or removing a browser.
+        NotificationCenter.default.addObserver(self, selector: #selector(browserChoiceChanged),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
         // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
         DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
@@ -344,7 +323,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         dockerBannerText.stringValue = problem ?? ""
         dockerBanner.isHidden = problem == nil
         updateLaunchEnabled()
-        serversSheet?.setTesting(serversSheet.map { run($0.profile).checking } ?? false)
+        settingsWindow?.servers.map { $0.setTesting(run($0.profile).checking) }
         // Tunnels that failed for want of docker start now.
         if recovered, !quitting, !busy {
             for run in activeRuns where !run.checking && !run.serverTesting {
@@ -372,6 +351,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         appMenuItem.submenu?.addItem(withTitle: "About SiteHop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         let updates = appMenuItem.submenu?.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         updates?.target = self
+        appMenuItem.submenu?.addItem(.separator())
+        let settings = appMenuItem.submenu?.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settings?.target = self
         appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Import OpenVPN Profile…", action: #selector(chooseProfileFile), keyEquivalent: "o")
         appMenuItem.submenu?.addItem(withTitle: "Delete Profile…", action: #selector(deleteProfileClicked), keyEquivalent: "")
@@ -606,6 +588,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             if let selectedName { profiles.selectItem(withTitle: selectedName) }
             profiles.isEnabled = !busy
         }
+        settingsWindow?.refresh()
     }
 
     /// Shows a profile's domains and check results in the window.
@@ -621,7 +604,6 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             domainsLabel.stringValue = "Domains"
         }
         editor.isEditable = name != nil && !busy
-        serversButton.isEnabled = name != nil && !busy
         deleteButton.isEnabled = name != nil && !busy
         showResults()
         showOverlaps()
@@ -1043,7 +1025,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                         if allowSwitch, !notDown.isEmpty, serverFailures.isEmpty {
                             let names = notDown.joined(separator: ", ")
                             shown.append("⚠ \(names) didn’t load on any server tried, so the server stays. "
-                                         + "Test All Servers… in Servers… tries every one.")
+                                         + "Test All Servers in Settings → Advanced tries every one.")
                         } else if !report.failed.isEmpty, notDown.isEmpty {
                             shown.append("⚠ These sites don’t answer over your normal route either, so they may be down. The server stays.")
                         }
@@ -1074,7 +1056,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
             pool.servers[index].record(domains: domains, failed: failed)
         }
-        serversSheet?.reload()
+        settingsWindow?.servers?.reload()
     }
 
     /// Switch Server in the menu: leaves the server in use for the next ticked one that loads every domain.
@@ -1085,7 +1067,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         let domains = run.settings.domains
         guard !Pool.alternatives(Pool.load(name), domains: domains).isEmpty else {
             // Nothing to switch to: say so without touching the state of the check.
-            show(run, [run.results, "No other ticked server to try. Open Servers… to test or tick more."].filter { !$0.isEmpty })
+            show(run, [run.results, "No other ticked server to try. Test or tick more in Settings → Advanced."].filter { !$0.isEmpty })
             return
         }
         setChecking(run, true)
@@ -1104,7 +1086,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             : "\(failed.joined(separator: ", ")) \(failed.count == 1 ? "fails" : "fail") on server \(from)."
         guard !candidates.isEmpty else {
             setChecking(run, false)
-            show(run, shown + ["No other ticked server to try. Open Servers… to test or tick more."])
+            show(run, shown + ["No other ticked server to try. Test or tick more in Settings → Advanced."])
             return
         }
         let lead = failed.isEmpty ? "" : "✗ \(reason) "
@@ -1127,12 +1109,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 log.append("Trying server \(address) (\(index + 1) of \(candidates.count))…")
             }
             self.show(run, log)
-            self.serversSheet?.reload()
+            self.settingsWindow?.servers?.reload()
         }, completion: { [weak self, weak run] passed, failure in
             guard let self, let run, self.runs[run.name] === run else { return }
             run.serverTesting = false
             self.showTunnelStates()
-            self.serversSheet?.reload()
+            self.settingsWindow?.servers?.reload()
             let current = Pool.load(run.name).current ?? "?"
             let note: String
             if let failure {
@@ -1141,7 +1123,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 note = "Switched from server \(from) to \(passed.address) because \(reason.prefix(1).lowercased() + reason.dropFirst())"
             } else {
                 note = "\(lead)None of the \(candidates.count) ticked server\(candidates.count == 1 ? "" : "s") tried loads every domain; "
-                    + "using \(current). Test All Servers… in Servers… tries every one."
+                    + "using \(current). Test All Servers in Settings → Advanced tries every one."
                 if triedWithResult > 0 { run.failsOnEveryServer.formUnion(failingEverywhere) }
             }
             self.runDomainCheck(run, allowSwitch: false, note: note)
@@ -1153,7 +1135,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         // Switching servers ends with a second check, so the first one isn't the finished one.
         if !value && !run.serverTesting { run.checkFinished = true }
         updateCheckButton()
-        if let sheet = serversSheet { sheet.setTesting(self.run(sheet.profile).checking) }
+        if let pane = settingsWindow?.servers { pane.setTesting(self.run(pane.profile).checking) }
         updateLaunchEnabled()
         showTunnelStates()
         // A launch that waited for this check goes ahead once every domain passes.
@@ -1182,6 +1164,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             && active.allSatisfy { !$0.checking && $0.checkFinished }
         launch.toolTip = launch.isEnabled ? nil
             : dockerMissing != nil ? "Needs a Docker engine with its command line tool. See the message above."
+            : selectedBrowser == nil ? "Needs a Chromium-based browser, such as Chrome, Edge or Opera."
             : active.isEmpty ? "Add domains to a profile first." : "Available once every domain check has finished."
         updateDefaultButton()
     }
@@ -1282,21 +1265,20 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
 
     // MARK: Servers
 
-    @objc private func showServers() {
-        guard let profile = selectedName else {
-            showError("No VPN profile", SetupError("Import an OpenVPN profile first."))
-            return
-        }
-        let sheet = ServersSheet(profile: profile, launcher: self)
-        serversSheet = sheet
-        window.beginSheet(sheet.panel) { [weak self] _ in self?.serversSheet = nil }
-        sheet.reload()
-        sheet.setTesting(run(profile).checking)
-        DispatchQueue.global().async {
-            _ = try? Pool.refresh(profile)
-            DispatchQueue.main.async { sheet.reload() }
-        }
+    /// Opens Settings, on a tab when given.
+    func showSettings(_ tab: SettingsWindow.Tab? = nil, vpn: String? = nil) {
+        let settings = settingsWindow ?? SettingsWindow(launcher: self)
+        settingsWindow = settings
+        settings.show(tab, vpn: vpn)
     }
+
+    @objc private func openSettings() { showSettings() }
+
+    /// The VPN the main window shows; Settings → Advanced starts on it.
+    var selectedProfile: String? { selectedName }
+
+    /// Whether a domain check or server test of the VPN runs now.
+    func isTesting(_ profile: String) -> Bool { run(profile).checking }
 
     /// Tests every server of the profile, ticks those that load every domain, and settles on one of them.
     /// With `onlyUnchecked`, each server is tested only on domains it has no recent result for.
@@ -1351,42 +1333,28 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
 
     // MARK: Browser
 
-    private var selectedBrowser: Browser? {
-        browsers.indices.contains(browserPopup.indexOfSelectedItem) ? browsers[browserPopup.indexOfSelectedItem] : nil
-    }
+    /// The browser chosen in Settings, or the first installed one.
+    private var selectedBrowser: Browser? { Browser.saved }
 
-    private var selectedMode: BrowserMode { BrowserMode.allCases[max(0, modePopup.indexOfSelectedItem)] }
+    private var selectedMode: BrowserMode { BrowserMode.saved }
 
-    @objc private func browserChanged() {
-        if let browser = selectedBrowser { UserDefaults.standard.set(browser.id, forKey: browserKey) }
+    /// The browser or the way to open it changed in Settings, or a browser was installed or removed.
+    @objc func browserChoiceChanged() {
         updateBrowserTexts()
-    }
-
-    @objc private func modeChanged() {
-        UserDefaults.standard.set(selectedMode.rawValue, forKey: browserModeKey)
-        updateBrowserTexts()
+        settingsWindow?.refresh()
     }
 
     private func updateBrowserTexts() {
-        let mode = modePopup.numberOfItems == 0 ? BrowserMode.saved : selectedMode
-        modePopup.removeAllItems()
+        let mode = selectedMode
         guard let browser = selectedBrowser else {
-            modePopup.isEnabled = false
-            note.stringValue = "Install a Chromium-based browser, such as Google Chrome, Microsoft Edge, Brave or Vivaldi."
+            note.stringValue = "No browser that SiteHop can open. The sites need a Chromium-based browser, such as Chrome, Edge or Opera. Safari and Firefox don’t work."
+            note.isHidden = false
             launch.title = "Launch Browser"
             updateRelaunchNote()
             updateLaunchEnabled()
             return
         }
-        BrowserMode.allCases.forEach { modePopup.addItem(withTitle: $0.title(browser)) }
-        modePopup.selectItem(at: BrowserMode.allCases.firstIndex(of: mode) ?? 0)
-        modePopup.isEnabled = !busy
-        switch mode {
-        case .usual:
-            note.stringValue = "Launching quits \(browser.name) and reopens it with your tabs, logins and the rules. Turn off any other proxy extension there. Keep the launcher running while you browse; quitting it stops the tunnels."
-        case .separate:
-            note.stringValue = "The SiteHop \(browser.name) runs next to your usual one with its own logins, bookmarks and extensions. Sign in to these sites there once and it stays signed in. Keep the launcher running while you browse; quitting it stops the tunnels."
-        }
+        note.isHidden = true
         let running = observedApp?.isTerminated == false && observedBrowser == browser && observedMode == mode
             || (mode == .usual && !browser.runningUsual().isEmpty)
         let applies = routeChange() != nil && observedBrowser == browser && observedMode == mode
@@ -1397,7 +1365,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
 
     @objc private func browserExited(_ notification: Notification) {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              browsers.contains(where: { $0.id == app.bundleIdentifier }) else { return }
+              Browser.known.contains(where: { $0.id == app.bundleIdentifier }) else { return }
         defer { updateBrowserTexts() }
         guard let observed = observedApp, app.processIdentifier == observed.processIdentifier else { return }
         let name = observedBrowser?.name ?? "The browser"
@@ -1432,9 +1400,6 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         updateLaunchEnabled()
         editor.isEditable = !value && selectedName != nil
         importButton.isEnabled = !value
-        browserPopup.isEnabled = !value && !browsers.isEmpty
-        modePopup.isEnabled = !value && selectedBrowser != nil
-        serversButton.isEnabled = !value && selectedName != nil
         deleteButton.isEnabled = !value && selectedName != nil
         profiles.isEnabled = !value && !ProfileStore.names().isEmpty
     }
