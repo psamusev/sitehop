@@ -13,10 +13,11 @@ let toolDirectories: [String] = {
 }()
 
 func runCommand(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                environment: [String: String] = [:]) throws -> CommandResult {
+                environment: [String: String] = [:], currentDirectory: URL? = nil) throws -> CommandResult {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
+    if let currentDirectory { process.currentDirectoryURL = currentDirectory }
     // Apps opened from Finder get a minimal PATH; Docker's plugins and credential helpers need these.
     var merged = ProcessInfo.processInfo.environment.merging(environment) { $1 }
     let path = merged["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -63,8 +64,9 @@ let dockerExecutable: String? = {
     return path
 }()
 
-func dockerCommand(_ arguments: [String], timeout: TimeInterval,
-                   environment: [String: String] = [:]) throws -> CommandResult {
+/// `timeoutMessage` replaces the default "Docker did not respond" text when the command runs out of time.
+func dockerCommand(_ arguments: [String], timeout: TimeInterval, environment: [String: String] = [:],
+                   timeoutMessage: String? = nil) throws -> CommandResult {
     guard let docker = dockerExecutable else {
         throw SetupError("The docker command can’t be found. Install a Docker engine with its command line tool, such as Docker Desktop, OrbStack or Colima.")
     }
@@ -74,8 +76,11 @@ func dockerCommand(_ arguments: [String], timeout: TimeInterval,
     let path = merged["PATH"] ?? ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
     if !path.split(separator: ":").contains(Substring(folder)) { merged["PATH"] = folder + ":" + path }
     do {
-        return try runCommand(docker, arguments, timeout: timeout, environment: merged)
+        // A neutral folder: `docker compose` without -f would otherwise read a compose.yaml from the app's own directory.
+        return try runCommand(docker, arguments, timeout: timeout, environment: merged,
+                              currentDirectory: FileManager.default.temporaryDirectory)
     } catch let error as SetupError where error.message.hasSuffix("did not respond in time.") {
+        if let timeoutMessage { throw SetupError(timeoutMessage) }
         throw SetupError("Docker did not respond in time. Check that your Docker engine is running and try again.")
     }
 }

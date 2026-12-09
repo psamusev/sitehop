@@ -227,7 +227,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             status.stringValue = "Ready"
         }
         updateBrowserTexts()
+        let notices = Storage.listen { [weak self] message in DispatchQueue.main.async { self?.status.stringValue = message } }
+        // Keep what the status already says, such as the warning about a browser running without this session's rules.
+        if !notices.isEmpty { status.stringValue = ([status.stringValue].filter { $0 != "Ready" } + notices).joined(separator: "\n") }
         startActiveTunnels()
+        // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
+        DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
         watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
     }
 
@@ -440,7 +445,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
                     line = "○ \(name): stopped"
                     color = .secondaryLabelColor
                 case .starting:
-                    line = "◌ \(name): \(run.serverTesting ? "testing servers" : "starting") on port \(port)…"
+                    line = run.tunnel.note.map { "◌ \(name): \($0)" }
+                        ?? "◌ \(name): \(run.serverTesting ? "testing servers" : "starting") on port \(port)…"
                     color = .secondaryLabelColor
                 case .ready:
                     var parts = ["● \(name): ready on port \(port)"]

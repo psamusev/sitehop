@@ -34,7 +34,8 @@ services:
       - openvpn_password
     labels:
       sitehop.config: ${SITEHOP_CONFIG_FINGERPRINT:-unknown}
-    restart: unless-stopped
+    # No restart policy: SiteHop starts and stops the tunnel, so nothing may outlive it (see "How SiteHop works").
+    restart: "no"
 
 secrets:
   openvpn_user:

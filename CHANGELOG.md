@@ -17,6 +17,11 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 - A re-check of every running tunnel every 10 minutes, and each tunnel's exit address and place.
 - Launch the browser with your usual profile (tabs restored) or a separate SiteHop profile with its own logins.
 - On quit, an offer to restart or quit the browser so it doesn't keep SiteHop's rules, and removal of every container and network.
+- The tunnel software downloads as its own step on the first start, with a longer limit and a status line, and a failed download says whether the connection, the registry or the time limit is at fault. Saved files are flushed to disk before they replace the old ones, and a file that can't be read is left alone instead of being replaced.
+- When SiteHop starts with the engine running, it removes leftover tunnels that no profile with domains owns, such as after a crash, a force quit or a deleted profile. A profile's own tunnel is reused, not removed, and a profile whose settings come from a newer SiteHop keeps its tunnel. Tunnels no longer restart by themselves.
 - Command-line tools for scripting and diagnosing tunnels.
+- Credentials, certificates and keys are excluded from Time Machine and other backups; domain lists and settings stay in them.
+- Saved domain lists and server lists carry a format version and are written atomically, so a crash never leaves half a file. A later version can add fields without losing anyone's lists, and a file from a newer SiteHop is refused instead of misread.
+- A saved file that can't be read is moved aside as `<name>.unreadable-<date>` and the profile starts fresh; the window and the command line say which profile it was.
 
 [Unreleased]: https://github.com/psamusev/sitehop/commits/main

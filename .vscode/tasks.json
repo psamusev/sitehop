@@ -44,7 +44,7 @@
       "label": "Open SiteHop",
       "detail": "Build, quit a running SiteHop, and open the new build",
       "type": "shell",
-      "command": "if pgrep -x SiteHop >/dev/null; then osascript -e 'tell application id \"io.github.sitehop\" to quit'; for i in {1..60}; do pgrep -x SiteHop >/dev/null || break; sleep 0.5; done; fi; open bin/SiteHop.app",
+      "command": "if pgrep -x SiteHop >/dev/null; then osascript -e 'tell application id \"io.github.psamusev.sitehop\" to quit'; for i in {1..60}; do pgrep -x SiteHop >/dev/null || break; sleep 0.5; done; fi; open bin/SiteHop.app",
       "dependsOn": "Build",
       "problemMatcher": []
     },

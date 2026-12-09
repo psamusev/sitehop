@@ -225,9 +225,35 @@ enum ProfileStore {
     static func directory(for name: String) -> URL { profilesDirectory.appendingPathComponent(name, isDirectory: true) }
     static func configDirectory(for name: String) -> URL { directory(for: name).appendingPathComponent("openvpn", isDirectory: true) }
 
+    /// Marks a profile's credential files as excluded from backups: the `openvpn` folder (the
+    /// certificates, keys and configs; files written there later inherit the exclusion) and the
+    /// username and password files. `settings.json` and the other files stay in backups.
+    /// A failure is reported on stderr and never stops the caller.
+    static func excludeCredentialsFromBackup(in folder: URL) {
+        let targets = [folder.appendingPathComponent("openvpn", isDirectory: true),
+                       folder.appendingPathComponent("openvpn_user"), folder.appendingPathComponent("openvpn_password")]
+        for var url in targets where FileManager.default.fileExists(atPath: url.path) {
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            do { try url.setResourceValues(values) } catch {
+                FileHandle.standardError.write(Data("SiteHop couldn’t exclude \(url.path) from backups: \(error.localizedDescription)\n".utf8))
+            }
+        }
+    }
+
+    private static var coveredExistingProfiles = false
+
+    /// One pass per launch over profiles imported by an earlier version.
+    private static func excludeExistingCredentialsOnce(_ items: [String]) {
+        guard !coveredExistingProfiles else { return }
+        coveredExistingProfiles = true
+        for item in items where !item.hasPrefix(".") { excludeCredentialsFromBackup(in: directory(for: item)) }
+    }
+
     static func names() -> [String] {
         let manager = FileManager.default
         guard let items = try? manager.contentsOfDirectory(atPath: profilesDirectory.path) else { return [] }
+        excludeExistingCredentialsOnce(items)
         return items
             .filter { !$0.hasPrefix(".") && manager.fileExists(atPath: configDirectory(for: $0).appendingPathComponent(sourceConfigName).path) }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -285,6 +311,8 @@ enum ProfileStore {
             try writePrivate(Data((user.isEmpty ? "" : user + "\n").utf8), to: staging.appendingPathComponent("openvpn_user"))
             try writePrivate(Data((password.isEmpty ? "" : password + "\n").utf8), to: staging.appendingPathComponent("openvpn_password"))
 
+            excludeCredentialsFromBackup(in: staging)
+
             let destination = directory(for: name)
             // A replaced profile keeps its domain list and port.
             let settings = destination.appendingPathComponent("settings.json")
@@ -292,6 +320,14 @@ enum ProfileStore {
                 try manager.copyItem(at: settings, to: staging.appendingPathComponent("settings.json"))
             }
             if manager.fileExists(atPath: destination.path) {
+                // The server list and the files Storage moved aside live in the folder too; the swap would delete them.
+                let servers = destination.appendingPathComponent("servers.json")
+                if manager.fileExists(atPath: servers.path) {
+                    try manager.copyItem(at: servers, to: staging.appendingPathComponent("servers.json"))
+                }
+                for name in try manager.contentsOfDirectory(atPath: destination.path) where name.contains(".unreadable-") {
+                    try manager.copyItem(at: destination.appendingPathComponent(name), to: staging.appendingPathComponent(name))
+                }
                 _ = try manager.replaceItemAt(destination, withItemAt: staging)
             } else {
                 try manager.moveItem(at: staging, to: destination)

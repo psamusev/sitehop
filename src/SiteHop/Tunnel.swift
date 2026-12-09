@@ -7,6 +7,8 @@ final class Tunnel {
     let profile: String
     var onChange: ((State) -> Void)?
     private(set) var state: State = .idle { didSet { onChange?(state) } }
+    /// What a slow start is doing right now, such as downloading the tunnel software. Main thread only.
+    private(set) var note: String?
     private var started = false
     private var generation = 0
     private var waiters: [(String?) -> Void] = []
@@ -24,11 +26,13 @@ final class Tunnel {
         generation += 1
         let current = generation
         started = true
+        note = nil
         state = .starting
         let profile = profile
         queue.async {
             var failure: String?
-            do { try startGluetun(profile: profile, openEngineApp: true) } catch { failure = error.localizedDescription }
+            let report = self.noteReporter(current)
+            do { try startGluetun(profile: profile, openEngineApp: true, progress: report) } catch { failure = error.localizedDescription }
             DispatchQueue.main.async {
                 guard current == self.generation else { return }
                 self.settle(failure)
@@ -36,7 +40,15 @@ final class Tunnel {
         }
     }
 
+    /// A progress callback for the operation `current`, safe from any thread; it is ignored once another operation took over.
+    private func noteReporter(_ current: Int) -> (String) -> Void {
+        { text in
+            DispatchQueue.main.async { if current == self.generation { self.note = text; self.onChange?(self.state) } }
+        }
+    }
+
     private func settle(_ failure: String?) {
+        note = nil
         state = failure.map { .failed($0) } ?? .ready
         let pending = waiters
         waiters = []
@@ -65,17 +77,20 @@ final class Tunnel {
         let current = generation
         let profile = profile
         started = true
+        note = nil
         state = .starting
+        let report = noteReporter(current)
         queue.async {
             let stale = { DispatchQueue.main.sync { current != self.generation } }
             let passed = runServerTests(profile: profile, addresses: addresses, domains: domains,
-                                        stopAtFirstPass: stopAtFirstPass, shouldStop: stale) { index, address, result in
+                                        stopAtFirstPass: stopAtFirstPass, shouldStop: stale,
+                                        downloadProgress: report) { index, address, result in
                 DispatchQueue.main.async { if current == self.generation { progress(index, address, result) } }
             }
             if stale() { return }
             if tickReachable { _ = try? tickReachableServers(profile: profile, domains: domains) }
             var failure: String?
-            do { try startGluetun(profile: profile, address: passed?.address) } catch { failure = error.localizedDescription }
+            do { try startGluetun(profile: profile, address: passed?.address, progress: report) } catch { failure = error.localizedDescription }
             DispatchQueue.main.async {
                 guard current == self.generation else { return }
                 self.settle(failure)
@@ -86,6 +101,7 @@ final class Tunnel {
 
     func stop(completion: @escaping () -> Void) {
         generation += 1
+        note = nil
         let pending = waiters
         waiters = []
         pending.forEach { $0("The tunnel stopped.") }

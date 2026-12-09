@@ -145,14 +145,16 @@ case "--test-servers":
         let domains = Settings.load(profile).domains
         guard !domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
         let addresses = try Pool.refresh(profile).servers.map(\.address)
-        let passed = runServerTests(profile: profile, addresses: addresses, domains: domains, stopAtFirstPass: false) { index, address, result in
+        let passed = runServerTests(profile: profile, addresses: addresses, domains: domains, stopAtFirstPass: false,
+                                   downloadProgress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) { index, address, result in
             guard let result else { return }
             let outcome = result.reachable(for: domains) == true ? "ok"
                 : result.error.map { "tunnel failed: \($0)" } ?? "failed: " + result.failedDomains.joined(separator: ", ")
             print("\(index + 1)/\(addresses.count) \(address)  \(outcome)")
         }
         let count = try tickReachableServers(profile: profile, domains: domains)
-        try startGluetun(profile: profile, address: passed?.address)
+        try startGluetun(profile: profile, address: passed?.address,
+                         progress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
         print(count == 0 ? "No server loads every domain; ticks unchanged." : "\(count) servers ticked; using \(Pool.load(profile).current ?? "?")")
     } catch { fail(error) }
 
@@ -203,9 +205,23 @@ case "--check-backend":
         guard let profile = profileArgument() else {
             throw SetupError("Import an OpenVPN profile first.")
         }
-        try startGluetun(profile: profile)
+        try startGluetun(profile: profile, progress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
         print("Gluetun healthy at 127.0.0.1:\(Settings.load(profile).port) through \(profile), project \(composeProject(profile))")
     } catch { fail(error) }
+
+case "--print-leftover-tunnels":
+    // Reads project names, one per line, from standard input and prints those a cleanup would remove. Needs no Docker.
+    var listed: [String] = []
+    while let line = readLine() { listed.append(line.trimmingCharacters(in: .whitespaces)) }
+    leftoverTunnelProjects(listed: listed, keep: neededTunnelProjects()).forEach { print($0) }
+
+case "--describe-pull-failure":
+    // Reads the output of a failed `docker compose pull` from standard input and prints the message the window would show.
+    print(describePullFailure(String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)))
+
+case "--clean-up-tunnels":
+    let removed = cleanUpLeftoverTunnels()
+    print(removed.isEmpty ? "No leftover tunnels (or the Docker engine isn’t running)" : "Removed " + removed.joined(separator: ", "))
 
 case "--stop-backend":
     do {
