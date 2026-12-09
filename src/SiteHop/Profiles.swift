@@ -320,6 +320,14 @@ enum ProfileStore {
                 try manager.copyItem(at: settings, to: staging.appendingPathComponent("settings.json"))
             }
             if manager.fileExists(atPath: destination.path) {
+                // The server list and the files Storage moved aside live in the folder too; the swap would delete them.
+                let servers = destination.appendingPathComponent("servers.json")
+                if manager.fileExists(atPath: servers.path) {
+                    try manager.copyItem(at: servers, to: staging.appendingPathComponent("servers.json"))
+                }
+                for name in try manager.contentsOfDirectory(atPath: destination.path) where name.contains(".unreadable-") {
+                    try manager.copyItem(at: destination.appendingPathComponent(name), to: staging.appendingPathComponent(name))
+                }
                 _ = try manager.replaceItemAt(destination, withItemAt: staging)
             } else {
                 try manager.moveItem(at: staging, to: destination)

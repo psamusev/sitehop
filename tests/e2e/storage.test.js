@@ -82,7 +82,8 @@ test('a file from a newer version is refused and left untouched', (t) => {
   const listed = run(['--list-profiles']);
   assert.equal(listed.status, 0, listed.stderr);
   assert.match(listed.stderr, /settings\.json of “Local” was saved by a newer SiteHop \(format 2/, listed.stderr);
-  assert.doesNotMatch(listed.stdout, /port 8890/, listed.stdout);
+  // Its real port is kept, but its domains are not used.
+  assert.match(listed.stdout, /port 8890 {2}off, no domains/, listed.stdout);
   const set = run(['--set-domains', 'Local'], 'other.example\n');
   assert.equal(set.status, 1);
   assert.match(set.stderr, /newer SiteHop/, set.stderr);
@@ -94,4 +95,27 @@ test('a file from a newer version is refused and left untouched', (t) => {
   assert.notEqual(output.status, 0);
   assert.match(output.stderr, /servers\.json of “Local” was saved by a newer SiteHop/, output.stderr);
   assert.equal(fs.readFileSync(servers, 'utf8'), newerPool);
+});
+
+test('a settings file without a port gets the lowest free port, not 8888 for every profile', (t) => {
+  const { work, data, run, settings } = withProfile(t);
+  write(path.join(work, 'other.ovpn'), 'client\nremote 10.1.2.4 1194\n');
+  assert.equal(run(['--import-profile', path.join(work, 'other.ovpn'), 'Other'], '').status, 0);
+  assert.equal(run(['--list-profiles']).status, 0);
+  const otherSettings = path.join(data, 'profiles', 'Other', 'settings.json');
+  write(settings, JSON.stringify({ version: 1, domains: ['video.example'], port: 8888 }));
+  write(otherSettings, JSON.stringify({ domains: ['other.example'] }));
+  const listed = run(['--list-profiles']).stdout;
+  assert.match(listed, /Local {2}port 8888/, listed);
+  assert.match(listed, /Other {2}port 8889/, listed);
+  assert.equal(JSON.parse(fs.readFileSync(otherSettings, 'utf8')).port, 8889);
+});
+
+test('a newer settings file reserves its port', (t) => {
+  const { work, data, run, settings } = withProfile(t);
+  write(path.join(work, 'other.ovpn'), 'client\nremote 10.1.2.4 1194\n');
+  assert.equal(run(['--import-profile', path.join(work, 'other.ovpn'), 'Other'], '').status, 0);
+  write(settings, JSON.stringify({ version: 2, domains: ['video.example'], port: 8888 }));
+  fs.rmSync(path.join(data, 'profiles', 'Other', 'settings.json'), { force: true });
+  assert.match(run(['--list-profiles']).stdout, /Other {2}port 8889/);
 });

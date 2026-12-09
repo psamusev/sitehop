@@ -41,6 +41,14 @@ test('a plain .ovpn converts and imports with private files', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(path.join(stored, 'openvpn_user'), 'utf8'), 'user2\n');
 
+  // Files Storage moved aside, and the server list, survive a re-import.
+  write(path.join(stored, 'settings.json.unreadable-20240101-000000'), 'damaged');
+  write(path.join(stored, 'servers.json'), '{"version":1,"servers":[]}');
+  assert.equal(run(['--import-profile', path.join(plain, 'Frankfurt TCP.ovpn'), 'Frankfurt TCP'], 'user3\npass3\n').status, 0);
+  assert.equal(fs.readFileSync(path.join(stored, 'settings.json.unreadable-20240101-000000'), 'utf8'), 'damaged');
+  assert.equal(fs.readFileSync(path.join(stored, 'servers.json'), 'utf8'), '{"version":1,"servers":[]}');
+  assert.equal(fs.readFileSync(path.join(stored, 'openvpn_user'), 'utf8'), 'user3\n');
+
   // Credentials are required when the profile asks for them.
   assert.equal(run(['--import-profile', path.join(plain, 'Frankfurt TCP.ovpn'), 'Other'], '').status, 1);
 });

@@ -76,6 +76,8 @@ func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool =
 }
 
 func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?) throws {
+    // A settings file from a newer SiteHop, or one that can't be read, has no port or domains we can trust.
+    if let blocker = Settings.blocker(profile) { throw SetupError(blocker) }
     var (compose, environment) = try composeArguments(profile: profile)
     try waitForDockerEngine(openApp: openEngineApp)
     try ensureTunnelImage(compose: compose, environment: environment, progress: progress)
@@ -116,17 +118,21 @@ func tunnelImageName() throws -> String {
 
 /// Why a `docker compose pull` failed, in words for the user, with a pointer to the Troubleshooting page.
 func describePullFailure(_ output: String) -> String {
+    // Image digests and layer IDs are hex and can contain "403" or "429"; they say nothing about the failure.
     let text = output.lowercased()
-    let refused = ["denied", "unauthorized", "toomanyrequests", "too many requests", "rate limit", "forbidden", "429", "403"]
+        .replacingOccurrences(of: #"sha256:[0-9a-f]+"#, with: " ", options: .regularExpression)
+        .replacingOccurrences(of: #"[0-9a-f]{12,}"#, with: " ", options: .regularExpression)
     let offline = ["no such host", "dial tcp", "i/o timeout", "network is unreachable", "temporary failure in name resolution",
                    "could not resolve", "no route to host", "connection refused", "connection reset", "tls handshake timeout",
-                   "context deadline exceeded", "server misbehaving", "eof"]
+                   "context deadline exceeded", "server misbehaving", "unexpected eof"]
+    let refused = ["denied", "unauthorized", "toomanyrequests", "too many requests", "rate limit", "forbidden"]
+    let refusedStatus = #"(status|code|error|http)[ :=]*(403|429)\b|\b(403 forbidden|429 too many)"#
     let advice = "See “The tunnel software doesn’t download” in Troubleshooting."
-    if refused.contains(where: text.contains) {
-        return "The registry refused the download of the tunnel software (Docker Hub limits or denies some requests). \(advice)"
-    }
     if offline.contains(where: text.contains) {
         return "The tunnel software couldn’t be downloaded: no internet connection, or the registry can’t be reached. \(advice)"
+    }
+    if refused.contains(where: text.contains) || text.range(of: refusedStatus, options: .regularExpression) != nil {
+        return "The registry refused the download of the tunnel software (Docker Hub limits or denies some requests). \(advice)"
     }
     let detail = output.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
     return "The tunnel software couldn’t be downloaded. \(detail) \(advice)"
@@ -137,7 +143,9 @@ func ensureTunnelImage(compose: [String], environment: [String: String], progres
     let image = try tunnelImageName()
     if try dockerCommand(["image", "inspect", "--format", "{{.Id}}", image], timeout: 15).status == 0 { return }
     progress?("Downloading the tunnel software (first start only)…")
-    let pull = try dockerCommand(compose + ["pull", gluetunService], timeout: 600, environment: environment)
+    let pull = try dockerCommand(compose + ["pull", gluetunService], timeout: 600, environment: environment,
+                                 timeoutMessage: "The download of the tunnel software didn’t finish in 10 minutes. "
+                                     + "See “The tunnel software doesn’t download” in Troubleshooting.")
     guard pull.status == 0 else { throw SetupError(describePullFailure(pull.output)) }
 }
 
@@ -146,9 +154,10 @@ func leftoverTunnelProjects(listed: [String], keep: Set<String>) -> [String] {
     Array(Set(listed.filter { $0.hasPrefix("sitehop-") && !keep.contains($0) })).sorted()
 }
 
-/// The Compose projects of the profiles that have domains.
+/// The Compose projects of the profiles that must keep their tunnel: those with domains, and those whose settings
+/// can't be read, so nobody knows.
 func neededTunnelProjects() -> Set<String> {
-    Set(ProfileStore.names().filter { !Settings.load($0).domains.isEmpty }.map(composeProject))
+    Set(ProfileStore.names().filter(Settings.keepsTunnel).map(composeProject))
 }
 
 /// Removes one tunnel project, whether or not an imported profile still exists for it. Compose finds the project's
@@ -161,7 +170,9 @@ func removeTunnelProject(_ project: String) throws {
 }
 
 /// Removes tunnels that nothing owns any more (after a crash, a force quit or a deleted profile), when the engine is
-/// already running; never starts the engine. Returns the projects removed. Blocking.
+/// already running; never starts the engine. Returns the projects removed. Failures go to standard error. Blocking.
+/// A project of an existing profile is removed under that profile's lock and only if the profile still has no domains
+/// when it gets the lock, so a tunnel started meanwhile stays.
 @discardableResult
 func cleanUpLeftoverTunnels() -> [String] {
     guard dockerEngineAnswers(),
@@ -169,8 +180,26 @@ func cleanUpLeftoverTunnels() -> [String] {
           listing.status == 0,
           let data = listing.output.data(using: .utf8),
           let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
-    let leftovers = leftoverTunnelProjects(listed: rows.compactMap { $0["Name"] as? String }, keep: neededTunnelProjects())
-    return leftovers.filter { (try? removeTunnelProject($0)) != nil }
+    let owners = Dictionary(ProfileStore.names().map { (composeProject($0), $0) }, uniquingKeysWith: { first, _ in first })
+    var removed: [String] = []
+    for project in leftoverTunnelProjects(listed: rows.compactMap { $0["Name"] as? String }, keep: []) {
+        do {
+            if let profile = owners[project] {
+                let done = try TunnelLock.hold(profile) { () -> Bool in
+                    if Settings.keepsTunnel(profile) { return false }
+                    try removeTunnelProject(project)
+                    return true
+                }
+                if done { removed.append(project) }
+            } else {
+                try removeTunnelProject(project)
+                removed.append(project)
+            }
+        } catch {
+            FileHandle.standardError.write(Data("Leftover tunnel \(project) was not removed: \(error.localizedDescription)\n".utf8))
+        }
+    }
+    return removed
 }
 
 func stopGluetun(profile: String) throws {
@@ -188,13 +217,13 @@ func stopGluetunLocked(profile: String) throws {
 
 /// Starts the tunnel on one server, checks the domains through it, and records the result. Blocking.
 @discardableResult
-func testServer(profile: String, address: String, domains: [String]) -> PoolServer? {
+func testServer(profile: String, address: String, domains: [String], downloadProgress: ((String) -> Void)? = nil) -> PoolServer? {
     var failed: [String] = []
     var failure: String?
     // Held across start and check, so no other process moves the tunnel to another server mid-check.
     TunnelLock.hold(profile) {
         do {
-            try startGluetun(profile: profile, address: address)
+            try startGluetun(profile: profile, address: address, progress: downloadProgress)
             failed = checkDomainsBlocking(domains, port: Settings.load(profile).port)
         } catch {
             failure = error.localizedDescription
@@ -217,13 +246,13 @@ func testServer(profile: String, address: String, domains: [String]) -> PoolServ
 /// Tests servers in order and returns the first that loads every domain. Blocking.
 /// `shouldStop` lets the caller abandon the run; `progress` sees each server before and after its test.
 func runServerTests(profile: String, addresses: [String], domains: [String], stopAtFirstPass: Bool,
-                 shouldStop: () -> Bool = { false },
+                 shouldStop: () -> Bool = { false }, downloadProgress: ((String) -> Void)? = nil,
                  progress: (_ index: Int, _ address: String, _ result: PoolServer?) -> Void) -> PoolServer? {
     var passed: PoolServer?
     for (index, address) in addresses.enumerated() {
         if shouldStop() { break }
         progress(index, address, nil)
-        let result = testServer(profile: profile, address: address, domains: domains)
+        let result = testServer(profile: profile, address: address, domains: domains, downloadProgress: downloadProgress)
         progress(index, address, result)
         if let result, result.reachable(for: domains) == true {
             passed = passed ?? result

@@ -227,8 +227,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             status.stringValue = "Ready"
         }
         updateBrowserTexts()
-        if let notice = Storage.takeUnseen().last { status.stringValue = notice }
-        Storage.listen { [weak self] message in DispatchQueue.main.async { self?.status.stringValue = message } }
+        let notices = Storage.listen { [weak self] message in DispatchQueue.main.async { self?.status.stringValue = message } }
+        // Keep what the status already says, such as the warning about a browser running without this session's rules.
+        if !notices.isEmpty { status.stringValue = ([status.stringValue].filter { $0 != "Ready" } + notices).joined(separator: "\n") }
         startActiveTunnels()
         // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
         DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
