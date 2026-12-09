@@ -225,8 +225,9 @@ func testServer(profile: String, address: String, domains: [String], onlyUncheck
                 downloadProgress: ((String) -> Void)? = nil) -> PoolServer? {
     var toCheck = domains
     if onlyUnchecked, let stored = Pool.load(profile).servers.first(where: { $0.address == address }) {
-        toCheck = stored.unchecked(in: domains, recent: true)
-        if toCheck.isEmpty && stored.error == nil { return stored }
+        // A server whose tunnel didn't start has no trustworthy results: everything is checked again.
+        toCheck = stored.error != nil ? domains : stored.unchecked(in: domains, recent: true)
+        if toCheck.isEmpty { return stored }
     }
     var failed: [String] = []
     var failure: String?

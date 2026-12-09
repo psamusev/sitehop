@@ -65,6 +65,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     /// The routes the browser started from here was launched with, while it runs; nil otherwise.
     private var launchedRoutes: [Route]?
     private var launchingRoutes: [Route] = []
+    /// The profile whose check must finish before the launch the user asked for continues; cleared when the user does anything else.
+    private var launchAfterCheck: String?
     private var serversSheet: ServersSheet?
     /// Why docker or Compose can't run tunnels; nil when they can. Launch and Test All Servers wait for it to clear.
     private(set) var dockerMissing: String?
@@ -419,6 +421,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     func textDidChange(_ notification: Notification) {
+        launchAfterCheck = nil
         showOverlaps()
         updatePending()
         updateDefaultButton()
@@ -675,6 +678,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     @objc private func profileChanged() {
+        launchAfterCheck = nil
         guard let name = profiles.titleOfSelectedItem, ProfileStore.names().contains(name), name != selectedName else { return }
         guard applyEditor() else {
             if let selectedName { profiles.selectItem(withTitle: selectedName) }
@@ -857,6 +861,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     // MARK: Domain check
 
     @objc private func checkDomainsClicked() {
+        launchAfterCheck = nil
         guard applyEditor(), let run = selectedRun else { return }
         guard run.isActive else { showResults(); return }
         runDomainCheck(run, full: false)
@@ -872,11 +877,16 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                                 full: Bool = true) {
         guard !run.checking || note != nil, run.isActive else { return }
         let domains = run.settings.domains
-        var targets = domains
-        if !full {
+        // What to check if the tunnel stays as it is now: only the new domains, unless a full check was asked for.
+        func targetsNow() -> [String] {
+            guard !full else { return domains }
             let pending = Pool.uncheckedDomains(run.name, domains)
-            if !pending.isEmpty { targets = pending }
+            return pending.isEmpty ? domains : pending
         }
+        var targets = targetsNow()
+        // A tunnel that wasn't ready, or that moves to another server meanwhile, needs the whole list checked.
+        let wasReady = run.tunnel.isReady
+        let serverAtRequest = Pool.load(run.name).current
         setChecking(run, true)
         let header = note.map { [$0] } ?? []
         if !watch { show(run, header + ["Waiting for the tunnel…"] + storedLines(run, domains, checking: Set(targets))) }
@@ -887,6 +897,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                 self.show(run, header + ["Can’t check domains: \(failure)"])
                 return
             }
+            if !full, !wasReady || Pool.load(run.name).current != serverAtRequest { targets = domains }
             if !watch {
                 self.show(run, header + ["Checking \(targets.count) domain\(targets.count == 1 ? "" : "s") through the tunnel…"]
                           + self.storedLines(run, domains, checking: Set(targets)))
@@ -903,8 +914,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
                     let stored = self.storedLines(run, domains)
                     let lines = zip(domains, stored).map { fresh[$0] ?? $1 }
                     let failedCount = lines.filter { $0.hasPrefix("✗") }.count
-                    let summary = failedCount == 0 ? "All \(domains.count) domains load through the tunnel."
-                        : "\(failedCount) of \(domains.count) domains don’t load through the tunnel."
+                    let unchecked = lines.filter { $0.hasPrefix("…") }.count
+                    let summary = failedCount > 0 ? "\(failedCount) of \(domains.count) domains don’t load through the tunnel."
+                        : unchecked > 0 ? "\(unchecked) of \(domains.count) domains haven’t been checked yet."
+                        : "All \(domains.count) domains load through the tunnel."
                     var shown = header + stamp + [summary] + lines
                     let serverFailures = watch ? report.failed.filter { !report.downEverywhere.contains($0) } : report.failed
                     guard !serverFailures.isEmpty, allowSwitch else {
@@ -993,6 +1006,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         if let sheet = serversSheet { sheet.setTesting(self.run(sheet.profile).checking) }
         updateLaunchEnabled()
         showTunnelStates()
+        // A launch that waited for this check goes ahead once every domain passes.
+        if !value, !run.serverTesting, launchAfterCheck == run.name {
+            launchAfterCheck = nil
+            let pool = Pool.load(run.name)
+            let domains = run.settings.domains
+            if pool.servers.first(where: { $0.address == pool.current })?.reachable(for: domains) == true, !quitting {
+                DispatchQueue.main.async { [weak self] in self?.beginLaunch() }
+            }
+        }
     }
 
     private func updateCheckButton() {
@@ -1130,7 +1152,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         }
         let running = observedApp?.isTerminated == false && observedBrowser == browser && observedMode == mode
             || (mode == .usual && !browser.runningUsual().isEmpty)
-        let applies = routeChange() != nil
+        let applies = routeChange() != nil && observedBrowser == browser && observedMode == mode
         launch.title = applies ? "Relaunch \(browser.name) to Apply" : running ? "Relaunch \(browser.name)" : "Launch \(browser.name)"
         updateRelaunchNote()
         updateLaunchEnabled()
@@ -1204,7 +1226,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             guard let app = browser.url else { throw SetupError("\(browser.name) is unavailable.") }
             // New or unchecked domains get their check first, so the browser doesn't start with rules that fail.
             if let run = selectedRun, run.isActive, !run.checkFinished {
-                status.stringValue = "Checking the changed domains before launching."
+                status.stringValue = "Checking the changed domains first; the browser launches when they pass."
+                launchAfterCheck = run.name
                 runDomainCheck(run, full: false)
                 return
             }

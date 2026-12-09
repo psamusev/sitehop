@@ -211,16 +211,30 @@ case "--check-domains":
         guard !settings.domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
         let done = DispatchSemaphore(value: 0)
         var allPassed = false
+        var failedDomains: [String] = []
         checkDomains(settings.domains, port: settings.port) { report in
             print(([report.summary] + report.lines).joined(separator: "\n"))
             allPassed = report.failed.isEmpty
-            if FileManager.default.fileExists(atPath: Pool.url(profile).path) { try? Pool.update(profile) { pool in
-                guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
-                pool.servers[index].record(domains: settings.domains, failed: report.failed)
-            } }
+            failedDomains = report.failed
             done.signal()
         }
         done.wait()
+        // Results are stored only when the tunnel answered: a domain passed, or the exit address could be fetched.
+        // With the tunnel stopped every domain fails, and that says nothing about the server.
+        var answered = failedDomains.count < settings.domains.count
+        if !answered {
+            let exitDone = DispatchSemaphore(value: 0)
+            fetchExit(port: settings.port) { answered = $0 != nil; exitDone.signal() }
+            exitDone.wait()
+        }
+        if answered {
+            if FileManager.default.fileExists(atPath: Pool.url(profile).path) { try? Pool.update(profile) { pool in
+                guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
+                pool.servers[index].record(domains: settings.domains, failed: failedDomains)
+            } }
+        } else {
+            FileHandle.standardError.write(Data("The tunnel of “\(profile)” doesn’t answer, so the results weren’t saved. Start it with --check-backend.\n".utf8))
+        }
         exit(allPassed ? 0 : 1)
     } catch { fail(error) }
 

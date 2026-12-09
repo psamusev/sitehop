@@ -59,6 +59,8 @@ struct PoolServer: Codable, Equatable {
     var results: [String: DomainResult] = [:]
     /// Set when the tunnel didn't start on this server.
     var error: String?
+    /// True when `results` came from a file with one result for a whole list. Not stored.
+    private(set) var migrated = false
 
     init(host: String, address: String) {
         self.host = host
@@ -85,7 +87,8 @@ struct PoolServer: Codable, Equatable {
         error = try container.decodeIfPresent(String.self, forKey: .error)
         if let stored = try container.decodeIfPresent([String: DomainResult].self, forKey: .results) {
             results = stored
-        } else if let checked = try container.decodeIfPresent([String].self, forKey: .checkedDomains), let at = checkedAt {
+        } else if error == nil, let checked = try container.decodeIfPresent([String].self, forKey: .checkedDomains), let at = checkedAt {
+            migrated = true
             let failed = Set(try container.decodeIfPresent([String].self, forKey: .failedDomains) ?? [])
             for domain in checked { results[domain] = DomainResult(ok: !failed.contains(domain), at: at) }
         }
@@ -114,6 +117,7 @@ struct PoolServer: Codable, Equatable {
     mutating func keepResults(for domains: [String]) {
         let wanted = Set(domains)
         results = results.filter { wanted.contains($0.key) }
+        migrated = false
     }
 
     /// The domains of the list that failed on this server.
@@ -177,8 +181,15 @@ enum Pool {
     static func url(_ profile: String) -> URL { ProfileStore.directory(for: profile).appendingPathComponent("servers.json") }
 
     static func load(_ profile: String) -> ServerPool {
-        if case .value(let pool) = Storage.read(ServerPool.self, at: url(profile), profile: profile, decoder: decoder) { return pool }
-        return ServerPool()
+        guard case .value(var pool) = Storage.read(ServerPool.self, at: url(profile), profile: profile, decoder: decoder) else {
+            return ServerPool()
+        }
+        // Results migrated from a whole-list result cover only the domains the profile has now.
+        if pool.servers.contains(where: \.migrated) {
+            let domains = Settings.load(profile).domains
+            for index in pool.servers.indices where pool.servers[index].migrated { pool.servers[index].keepResults(for: domains) }
+        }
+        return pool
     }
 
     static func save(_ pool: ServerPool, _ profile: String) throws {
@@ -186,7 +197,13 @@ enum Pool {
         try Storage.write(data, to: url(profile), profile: profile)
     }
 
+    /// Held across the read and the write of `update`, so the window's threads don't overwrite each other's changes.
+    /// Other SiteHop processes (the command line) aren't covered.
+    private static let updateLock = NSRecursiveLock()
+
     static func update(_ profile: String, _ change: (inout ServerPool) -> Void) throws {
+        updateLock.lock()
+        defer { updateLock.unlock() }
         var pool = load(profile)
         change(&pool)
         try save(pool, profile)

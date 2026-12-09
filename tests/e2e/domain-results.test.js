@@ -98,3 +98,38 @@ test('--set-domains and --list-profiles say what still needs a check or a relaun
   // No change, no reminder.
   assert.doesNotMatch(run(['--set-domains', 'Local'], 'video.example\n').stdout, /relaunch/);
 });
+
+test('an old result of a server whose tunnel did not start is not migrated, and results outside the list are dropped', (t) => {
+  const { run, servers } = withProfile(t, 'video.example\n');
+  write(servers, JSON.stringify({
+    version: 1,
+    current: '10.1.2.3',
+    servers: [
+      { host: '10.1.2.3', address: '10.1.2.3', checkedAt: stamp(), error: 'no start',
+        checkedDomains: ['video.example'], failedDomains: [] },
+      { host: 'a', address: '10.1.2.4', checkedAt: stamp(),
+        checkedDomains: ['video.example', 'gone.example'], failedDomains: ['gone.example'] },
+    ],
+  }));
+  const listed = run(['--servers', 'Local']).stdout;
+  assert.match(listed, /10\.1\.2\.3 {2}tunnel failed: no start/, listed);
+  assert.match(listed, /10\.1\.2\.4 {2}ok/, listed);
+  assert.equal(run(['--tick-servers', 'Local', '10.1.2.3', '10.1.2.4']).status, 0);
+  const saved = JSON.parse(fs.readFileSync(servers, 'utf8')).servers;
+  const byAddress = Object.fromEntries(saved.map((server) => [server.address, server]));
+  assert.equal(byAddress['10.1.2.3'].results, undefined);
+  assert.deepEqual(Object.keys(byAddress['10.1.2.4'].results), ['video.example']);
+});
+
+test('--check-domains does not store results when the tunnel does not answer', (t) => {
+  const { run, servers, read, data } = withProfile(t, 'video.example\n');
+  // A port nothing listens on, so no Docker or network is involved.
+  write(path.join(data, 'profiles', 'Local', 'settings.json'), JSON.stringify({ version: 1, domains: ['video.example'], port: 59871 }));
+  const pool = read();
+  pool.current = pool.servers[0].address;
+  write(servers, JSON.stringify(pool));
+  const checked = run(['--check-domains', 'Local']);
+  assert.equal(checked.status, 1);
+  assert.match(checked.stderr, /doesn’t answer, so the results weren’t saved/, checked.stderr);
+  assert.equal(read().servers[0].results, undefined);
+});
