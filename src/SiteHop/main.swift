@@ -51,6 +51,8 @@ case "--list-profiles":
     for (name, settings) in Settings.all() {
         let domains = settings.domains.isEmpty ? "off, no domains" : "\(settings.domains.count) domain\(settings.domains.count == 1 ? "" : "s")"
         print("\(name == selected ? "*" : " ") \(name)  port \(settings.port)  \(domains)")
+        let pending = Pool.uncheckedDomains(name, settings.domains)
+        if !pending.isEmpty { print("    not checked yet: \(listDomains(pending)). Run --check-domains \(name), or click Check Domains.") }
     }
     for overlap in overlaps(Settings.all()) {
         print("warning: \(overlap.domain) is in \(overlap.profiles.joined(separator: ", ")); \(overlap.profiles[0]) carries it")
@@ -64,9 +66,17 @@ case "--set-domains":
         }
         let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
         var settings = Settings.load(arguments[1])
+        let before = settings.domains
         settings.domains = try parseDomains(input, allowEmpty: true)
         try Settings.save(settings, arguments[1])
+        Pool.pruneResults(arguments[1], keeping: settings.domains)
         print("\(arguments[1]): \(settings.domains.count) domains on port \(settings.port)")
+        let change = DomainChange(from: before, to: settings.domains)
+        if let summary = change.summary {
+            print("\(summary).")
+            if !change.added.isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or click Check Domains in the window.") }
+            print("A browser started from SiteHop keeps its old rules until you relaunch it.")
+        }
     } catch { fail(error) }
 
 case "--print-profiles-pac":
@@ -137,8 +147,10 @@ case "--servers":
             let result: String
             switch server.reachable(for: domains) {
             case true?: result = "ok"
-            case false?: result = server.error.map { "tunnel failed: \($0)" } ?? "failed: " + server.failedDomains.joined(separator: ", ")
-            case nil: result = "not tested"
+            case false?: result = server.error.map { "tunnel failed: \($0)" } ?? "failed: " + server.failed(in: domains).joined(separator: ", ")
+            case nil:
+                let missing = server.unchecked(in: domains)
+                result = missing.count == domains.count ? "not tested" : "not tested yet: " + missing.joined(separator: ", ")
             }
             print("\(server.address == pool.current ? "*" : " ") [\(server.enabled ? "x" : " ")] \(server.address)  \(result)\(server.inDNS ? "" : "  (not currently listed)")")
         }
@@ -169,7 +181,7 @@ case "--test-servers":
                                    downloadProgress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) { index, address, result in
             guard let result else { return }
             let outcome = result.reachable(for: domains) == true ? "ok"
-                : result.error.map { "tunnel failed: \($0)" } ?? "failed: " + result.failedDomains.joined(separator: ", ")
+                : result.error.map { "tunnel failed: \($0)" } ?? "failed: " + result.failed(in: domains).joined(separator: ", ")
             print("\(index + 1)/\(addresses.count) \(address)  \(outcome)")
         }
         let count = try tickReachableServers(profile: profile, domains: domains)
@@ -199,12 +211,30 @@ case "--check-domains":
         guard !settings.domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
         let done = DispatchSemaphore(value: 0)
         var allPassed = false
+        var failedDomains: [String] = []
         checkDomains(settings.domains, port: settings.port) { report in
             print(([report.summary] + report.lines).joined(separator: "\n"))
             allPassed = report.failed.isEmpty
+            failedDomains = report.failed
             done.signal()
         }
         done.wait()
+        // Results are stored only when the tunnel answered: a domain passed, or the exit address could be fetched.
+        // With the tunnel stopped every domain fails, and that says nothing about the server.
+        var answered = failedDomains.count < settings.domains.count
+        if !answered {
+            let exitDone = DispatchSemaphore(value: 0)
+            fetchExit(port: settings.port) { answered = $0 != nil; exitDone.signal() }
+            exitDone.wait()
+        }
+        if answered {
+            if FileManager.default.fileExists(atPath: Pool.url(profile).path) { try? Pool.update(profile) { pool in
+                guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
+                pool.servers[index].record(domains: settings.domains, failed: failedDomains)
+            } }
+        } else {
+            FileHandle.standardError.write(Data("The tunnel of “\(profile)” doesn’t answer, so the results weren’t saved. Start it with --check-backend.\n".utf8))
+        }
         exit(allPassed ? 0 : 1)
     } catch { fail(error) }
 
