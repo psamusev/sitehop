@@ -106,6 +106,19 @@ case "--import-profile":
         print("Imported \(name)")
     } catch { fail(error) }
 
+case "--delete-profile":
+    // --delete-profile <name>: remove the profile's tunnel (if the engine runs) and its folder. Never starts the engine.
+    do {
+        guard arguments.count == 2 else { throw SetupError("Usage: --delete-profile <profile>") }
+        guard ProfileStore.names().contains(arguments[1]) else {
+            throw SetupError("There is no profile “\(arguments[1])”. See --list-profiles.")
+        }
+        if let warning = try ProfileStore.delete(arguments[1]) {
+            FileHandle.standardError.write(Data("warning: the tunnel of “\(arguments[1])” was not removed: \(warning)\n".utf8))
+        }
+        print("Deleted \(arguments[1])")
+    } catch { fail(error) }
+
 case "--servers":
     // --servers [name]: the profile's server list. * marks the server in use, [x] a ticked server.
     do {

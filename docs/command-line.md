@@ -12,6 +12,7 @@ printf '%s\n' video.example example.com | "$exe" --set-domains 'Name'   # empty 
 "$exe" --convert-profile ~/Downloads/vpn.zip [profile-in-zip]   # print the converted config, write nothing
 "$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines
 "$exe" --print-runtime-config [name] [address]   # the config Gluetun will read, for the chosen or given server
+"$exe" --delete-profile 'Name'            # stop its tunnel and delete the profile's folder; the tunnel is removed only if the engine runs
 "$exe" --servers [name]                    # server list: * in use, [x] ticked, last result
 "$exe" --test-servers [name]               # test every server with the profile's domains, tick those that pass
 "$exe" --tick-servers 'Name' 1.2.3.4 ...   # tick exactly these servers

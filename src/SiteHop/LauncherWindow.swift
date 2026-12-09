@@ -28,7 +28,7 @@ final class ProfileRun {
     var isActive: Bool { !settings.domains.isEmpty }
 }
 
-final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
+final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMenuItemValidation {
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 800),
                                   styleMask: [.titled, .closable, .miniaturizable],
                                   backing: .buffered, defer: false)
@@ -39,6 +39,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     private let profiles = NSPopUpButton()
     private let importButton = NSButton()
     private let serversButton = NSButton()
+    private let deleteButton = NSButton()
     private let tunnelStatus = NSTextField(wrappingLabelWithString: "")
     private let checkButton = NSButton()
     private let checkResults = NSTextField(wrappingLabelWithString: "")
@@ -76,7 +77,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         let run = ProfileRun(name: name)
         runs[name] = run
         run.tunnel.onChange = { [weak self, weak run] _ in
-            guard let self, let run else { return }
+            guard let self, let run, self.runs[run.name] === run else { return }
             // A restarted tunnel (new config or server) needs a new check before the browser launches.
             if !run.tunnel.isReady {
                 run.checkFinished = false
@@ -118,7 +119,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         serversButton.bezelStyle = .rounded
         serversButton.target = self
         serversButton.action = #selector(showServers)
-        let profileRow = NSStackView(views: [profileLabel, profiles, importButton, serversButton])
+        deleteButton.title = "Delete…"
+        deleteButton.bezelStyle = .rounded
+        deleteButton.target = self
+        deleteButton.action = #selector(deleteProfileClicked)
+        let profileRow = NSStackView(views: [profileLabel, profiles, importButton, serversButton, deleteButton])
         profileRow.alignment = .centerY
         profileRow.spacing = 10
         tunnelStatus.font = .systemFont(ofSize: 12)
@@ -241,6 +246,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = NSMenu()
         appMenuItem.submenu?.addItem(withTitle: "Import OpenVPN Profile…", action: #selector(chooseProfileFile), keyEquivalent: "o")
+        appMenuItem.submenu?.addItem(withTitle: "Delete Profile…", action: #selector(deleteProfileClicked), keyEquivalent: "")
         appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Quit SiteHop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(appMenuItem)
@@ -368,6 +374,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         }
         editor.isEditable = name != nil && !busy
         serversButton.isEnabled = name != nil && !busy
+        deleteButton.isEnabled = name != nil && !busy
         showResults()
         showOverlaps()
         showTunnelStates()
@@ -514,6 +521,73 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         selectProfile(name)
     }
 
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action == #selector(deleteProfileClicked) ? selectedName != nil && !busy : true
+    }
+
+    /// Asks, then stops the selected profile's tunnel, removes its tunnel project and its folder, and refreshes the window.
+    @objc private func deleteProfileClicked() {
+        guard !busy, let name = selectedName else { return }
+        guard canDelete(name) else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete the profile “\(name)”?"
+        alert.informativeText = "This stops its tunnel and removes its credentials, domains and server list from this Mac. To use it again, import it again."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            // Things may have started while the sheet was open.
+            guard !self.busy, self.canDelete(name) else { return }
+            self.deleteProfile(name)
+        }
+    }
+
+    /// False, after saying why, while the profile's domain check or server test runs.
+    private func canDelete(_ name: String) -> Bool {
+        let run = self.run(name)
+        guard !run.checking, !run.serverTesting else {
+            showError("“\(name)” is busy", SetupError("Wait for its domain check or server test to finish, then delete it."))
+            return false
+        }
+        return true
+    }
+
+    private func deleteProfile(_ name: String) {
+        setBusy(true)
+        status.stringValue = "Deleting “\(name)”…"
+        let run = self.run(name)
+        run.tunnel.onChange = nil
+        let port = run.settings.port
+        run.tunnel.stop {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let outcome = Result { try ProfileStore.delete(name) }
+                DispatchQueue.main.async {
+                    self.runs[name] = nil
+                    self.setBusy(false)
+                    switch outcome {
+                    case .success(let warning):
+                        // A browser launched earlier still routes this profile's domains to its port, so keep the port
+                        // from a profile imported before the next launch.
+                        if self.pacServer != nil { Settings.reservedPorts.insert(port) }
+                        self.reloadProfiles()
+                        self.selectProfile(ProfileStore.names().first)
+                        var message = "Deleted “\(name)”."
+                        if let warning { message += " Its tunnel was not removed: \(warning)" }
+                        if self.pacServer != nil { message += " Relaunch the browser: it keeps the old rules until then." }
+                        self.status.stringValue = message
+                    case .failure(let error):
+                        self.reloadProfiles()
+                        self.selectProfile(ProfileStore.names().contains(name) ? name : ProfileStore.names().first)
+                        self.status.stringValue = "Ready"
+                        self.showError("The profile can’t be deleted", error)
+                        self.startActiveTunnels()
+                    }
+                }
+            }
+        }
+    }
+
     @objc private func chooseProfileFile() {
         guard !busy, applyEditor() else { return }
         let panel = NSOpenPanel()
@@ -637,7 +711,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         let header = note.map { [$0] } ?? []
         if !watch { show(run, header + ["Waiting for the tunnel…"]) }
         run.tunnel.whenReady { [weak self, weak run] failure in
-            guard let self, let run else { return }
+            guard let self, let run, self.runs[run.name] === run else { return }
             if let failure {
                 self.setChecking(run, false)
                 self.show(run, header + ["Can’t check domains: \(failure)"])
@@ -648,6 +722,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             }
             checkDomains(domains, port: run.settings.port) { report in
                 DispatchQueue.main.async {
+                    guard self.runs[run.name] === run else { return }
                     run.lastChecked = Date()
                     self.refreshExit(run)
                     self.recordCheck(run, domains: domains, failed: report.failed)
@@ -672,7 +747,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         let port = run.settings.port
         fetchExit(port: port) { [weak self, weak run] exit in
             DispatchQueue.main.async {
-                guard let self, let run, run.tunnel.isReady else { return }
+                guard let self, let run, self.runs[run.name] === run, run.tunnel.isReady else { return }
                 run.exit = exit ?? "unknown"
                 self.showTunnelStates()
             }
@@ -707,7 +782,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         showTunnelStates()
         run.tunnel.testServers(candidates.map(\.address), domains: domains, stopAtFirstPass: true, tickReachable: false,
                                progress: { [weak self, weak run] index, address, result in
-            guard let self, let run else { return }
+            guard let self, let run, self.runs[run.name] === run else { return }
             if let result {
                 let failedHere = result.error.map { _ in "tunnel didn’t start" }
                     ?? (result.failedDomains.isEmpty ? nil : result.failedDomains.joined(separator: ", ") + " failed")
@@ -718,7 +793,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             self.show(run, log)
             self.serversSheet?.reload()
         }, completion: { [weak self, weak run] passed, failure in
-            guard let self, let run else { return }
+            guard let self, let run, self.runs[run.name] === run else { return }
             run.serverTesting = false
             self.showTunnelStates()
             self.serversSheet?.reload()
@@ -805,10 +880,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
                                progress: { [weak self, weak run] index, address, result in
             let text = result == nil ? "Testing server \(index + 1) of \(addresses.count): \(address)…"
                                      : "Tested server \(index + 1) of \(addresses.count): \(address)"
-            if let self, let run { self.show(run, [text]) }
+            if let self, let run, self.runs[run.name] === run { self.show(run, [text]) }
             progress(text)
         }, completion: { [weak self, weak run] _, failure in
-            guard let self, let run else { return }
+            guard let self, let run, self.runs[run.name] === run else { return }
             run.serverTesting = false
             self.setChecking(run, false)
             let pool = Pool.load(profile)
@@ -916,6 +991,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         browserPopup.isEnabled = !value && !browsers.isEmpty
         modePopup.isEnabled = !value && selectedBrowser != nil
         serversButton.isEnabled = !value && selectedName != nil
+        deleteButton.isEnabled = !value && selectedName != nil
         profiles.isEnabled = !value && !ProfileStore.names().isEmpty
     }
 
@@ -980,6 +1056,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate {
                 }
             }
             pacServer = server
+            Settings.reservedPorts = []
             server.start { [weak self] result in
                 DispatchQueue.main.async {
                     guard let self else { return }

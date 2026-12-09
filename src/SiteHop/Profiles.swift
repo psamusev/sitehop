@@ -268,6 +268,35 @@ enum ProfileStore {
         set { UserDefaults.standard.set(newValue, forKey: selectedProfileKey) }
     }
 
+    /// Deletes an imported profile: removes its tunnel project when the engine answers (best effort; the engine is
+    /// never started for this), then its folder with the credentials, domains and server list. Held under the
+    /// profile's tunnel lock so no other process starts its tunnel meanwhile. Blocking.
+    /// Returns a warning when the tunnel couldn't be removed; throws, leaving the profile, when the folder can't be.
+    static func delete(_ name: String) throws -> String? {
+        guard names().contains(name) else { throw SetupError("There is no profile “\(name)”.") }
+        return try TunnelLock.hold(name) {
+            var warning: String?
+            if dockerEngineAnswers() {
+                do { try removeTunnelProject(composeProject(name)) } catch { warning = error.localizedDescription }
+            }
+            // Renamed to a hidden name first: the profile is gone from the list at once, and a failure while removing
+            // the files can't leave a half-deleted profile in it.
+            let manager = FileManager.default
+            let doomed = profilesDirectory.appendingPathComponent(".deleting-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try manager.moveItem(at: directory(for: name), to: doomed)
+            } catch {
+                throw SetupError("The folder of “\(name)” couldn’t be removed: \(error.localizedDescription)")
+            }
+            do {
+                try manager.removeItem(at: doomed)
+            } catch {
+                throw SetupError("“\(name)” is deleted, but some of its files remain in \(doomed.path): \(error.localizedDescription)")
+            }
+            return warning
+        }
+    }
+
     static func cleanName(_ text: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " ._-"))
         var name = String(text.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })

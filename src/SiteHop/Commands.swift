@@ -52,6 +52,10 @@ func runCommand(_ executable: String, _ arguments: [String], timeout: TimeInterv
 /// The docker command line tool, from any engine: Docker Desktop, OrbStack, Colima, Rancher Desktop or a remote host.
 /// Apps opened from Finder get a minimal PATH, so the user's login shell is asked when the usual folders don't have it.
 let dockerExecutable: String? = {
+    // Tests set SITEHOP_DOCKER to a path that doesn't exist, so they never reach a real engine.
+    if let override = ProcessInfo.processInfo.environment["SITEHOP_DOCKER"] {
+        return FileManager.default.isExecutableFile(atPath: override) ? override : nil
+    }
     let environmentPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
     let folders = environmentPath.split(separator: ":").map(String.init) + toolDirectories
     if let found = folders.map({ $0 + "/docker" }).first(where: FileManager.default.isExecutableFile(atPath:)) {
