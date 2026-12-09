@@ -65,7 +65,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     // Advanced
     private let vpnPopup = NSPopUpButton()
-    private let portLabel = NSTextField(labelWithString: "")
     private let noVPN = SettingsWindow.note("No VPNs yet. Add one in the SiteHop window.")
     private let serversHolder = NSView()
     private let vpnRow = NSStackView()
@@ -282,9 +281,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let intro = Self.note("SiteHop picks a working server for each VPN and switches by itself when a site fails. Change the servers here only to choose them by hand.")
         vpnPopup.target = self
         vpnPopup.action = #selector(vpnChosen)
-        portLabel.textColor = .secondaryLabelColor
-        portLabel.font = .systemFont(ofSize: 12)
-        [Self.heading("VPN"), vpnPopup, portLabel].forEach(vpnRow.addArrangedSubview)
+        [Self.heading("VPN"), vpnPopup].forEach(vpnRow.addArrangedSubview)
         vpnRow.alignment = .centerY
         vpnRow.spacing = 10
         serversHolder.translatesAutoresizingMaskIntoConstraints = false
@@ -318,7 +315,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func showServers(of name: String) {
         vpnPopup.selectItem(withTitle: name)
-        portLabel.stringValue = "Local port \(Settings.load(name).port)"
         if servers?.profile != name {
             servers?.view.removeFromSuperview()
             let pane = ServersPane(profile: name, launcher: launcher)
