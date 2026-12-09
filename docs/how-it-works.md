@@ -26,9 +26,11 @@ Gluetun accepts only an IP address on `remote` and connects to one server. Each 
 
 Each profile runs as its own Compose project, `sitehop-<name>-<hash>`, with its folders and port passed in `SITEHOP_PROFILE_DIR`, `SITEHOP_SECRETS_DIR` and `SITEHOP_PORT`. The window and command-line runs share these containers. Every tunnel start, stop and server test holds an `flock` on the profile's `.tunnel.lock`, so a second SiteHop process waits instead of switching servers under the first one's checks, while different profiles' tunnels start in parallel. Stopping a tunnel, or quitting, runs `docker compose down`, so no container or network is left behind.
 
+The Compose file sets `restart: "no"` on purpose. With `unless-stopped`, a crash or force quit of SiteHop would leave the containers running with their ports, and they would start again whenever the engine restarts, even after a reboot, with nothing to route traffic to them (the proxy rules file is served by the app itself). Gluetun already reconnects its own VPN connection inside the container, so the policy would only matter if Gluetun itself exited, and SiteHop's periodic check starts the tunnel again in that case. A later feature that keeps routing alive after a crash can revisit this. As a safety net, when the app starts and the engine is already running, it lists the Compose projects named `sitehop-…` and runs `docker compose down` for those that no profile with domains owns, such as a profile that has since lost its domains. It never starts the engine just to clean up. `--clean-up-tunnels` does the same from the command line.
+
 Testing a server means starting the tunnel on it and loading every listed domain through it, so each server takes 10–40 seconds. A server can fail for one site and work for another: some sites' hosting doesn't answer certain VPN addresses. In testing, one site got no answer through some servers of a location while another site loaded through all of them.
 
-`startGluetun()` waits for the Docker engine, runs `docker compose up --wait`, and checks that Docker published the profile's port on loopback. If something else holds that port, the tunnel status says so.
+`startGluetun()` waits for the Docker engine, downloads the Gluetun image as its own step when the engine doesn’t have it (the first start on a Mac, with a 10-minute limit instead of the 90 seconds of `up`), runs `docker compose up --wait`, and checks that Docker published the profile's port on loopback. If something else holds that port, the tunnel status says so.
 
 ## Data on your Mac
 

@@ -19,6 +19,8 @@ printf '%s\n' video.example example.com | "$exe" --set-domains 'Name'   # empty 
 "$exe" --check-domains [name]              # the profile's domains through its tunnel and directly
 "$exe" --exit [name]                       # the running tunnel's exit address and place
 "$exe" --stop-backend [name]
+"$exe" --clean-up-tunnels                  # remove sitehop-… tunnels no profile with domains owns; needs the engine running
+"$exe" --print-leftover-tunnels < projects # which of the given project names that cleanup would remove; no Docker
 "$exe" --print-pac < domains               # the PAC for one list on port 8888
 "$exe" --serve-test-pac                    # serve the profiles' PAC without a browser and print its URL; stop with Ctrl+C
 ```
