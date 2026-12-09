@@ -1,7 +1,9 @@
 name: Tests
 
+# Pushes to main, and every pull request; a pushed branch with a pull request is tested once, through the pull request.
 on:
   push:
+    branches: [main]
   pull_request:
 
 # A newer push to the same branch or pull request cancels the run it supersedes.
