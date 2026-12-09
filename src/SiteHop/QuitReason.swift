@@ -21,7 +21,9 @@ private func fourCharCode(_ text: String) -> UInt32 {
 }
 
 /// The reasons loginwindow puts on the quit Apple event (`keyAEQuitReason`) for logout, restart and shutdown:
-/// kAELogOut, kAEReallyLogOut, kAERestart, kAEShowRestartDialog, kAEShutDown and kAEShowShutdownDialog.
+/// kAELogOut, kAEReallyLogOut, kAERestart, kAEShowRestartDialog, kAEShutDown and kAEShowShutdownDialog. Only
+/// kAEReallyLogOut, kAERestart and kAEShutDown (plus kAEQuitAll) are documented as quit reasons; the others are
+/// kept defensively.
 private let systemQuitReasons: Set<UInt32> = Set(["logo", "rlgo", "rest", "rrst", "shut", "rsdn"].map(fourCharCode))
 
 func isSystemQuitReason(_ text: String) -> Bool {
@@ -34,5 +36,5 @@ func currentAppleEventIsSystemQuit() -> Bool {
           event.eventClass == fourCharCode("aevt"), event.eventID == fourCharCode("quit"),
           let reason = event.attributeDescriptor(forKeyword: fourCharCode("why?")) ?? event.paramDescriptor(forKeyword: fourCharCode("why?"))
     else { return false }
-    return systemQuitReasons.contains(reason.enumCodeValue)
+    return systemQuitReasons.contains(reason.enumCodeValue) || systemQuitReasons.contains(reason.typeCodeValue)
 }

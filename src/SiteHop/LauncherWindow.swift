@@ -86,8 +86,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     private var launchedFromMenu = false
     /// True while the question about the browser is open at quit.
     private var askingAboutQuit = false
-    /// Set when macOS announces a logout, restart or shutdown, so the quit that follows is not the user's.
-    private var systemQuit = false
+    /// Set for a few seconds when macOS announces a logout, restart or shutdown, so the quit that follows is not
+    /// the user's. It lapses by itself in case the power-off never goes on.
+    private var systemQuitUntil: Date?
+    private var systemQuit: Bool { systemQuitUntil.map { $0 > Date() } ?? false }
+    /// Replies once to the terminate request that waits for the tunnels; nil when no quit is waiting.
+    private var replyToTerminate: (() -> Void)?
+    private var systemQuitTimeoutScheduled = false
     private let timeFormat: DateFormatter = {
         let format = DateFormatter()
         format.timeStyle = .short
@@ -391,8 +396,16 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     /// Logout, restart and shutdown: any question about the browser is dropped, since the quit that follows would
     /// otherwise be cancelled by it and macOS would report that SiteHop interrupted it.
     @objc private func systemWillPowerOff(_ notification: Notification) {
-        systemQuit = true
+        systemQuitUntil = Date().addingTimeInterval(15)
         dismissQuitQuestion()
+        shortenWaitForSystemQuit()
+    }
+
+    /// A quit already waiting on the tunnels (the user's) must not hold up a logout, restart or shutdown.
+    private func shortenWaitForSystemQuit() {
+        guard let reply = replyToTerminate, !systemQuitTimeoutScheduled else { return }
+        systemQuitTimeoutScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + systemQuitTunnelTimeout, execute: reply)
     }
 
     private func dismissQuitQuestion() {
@@ -402,8 +415,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if quitting { return .terminateLater }
-        let fromSystem = systemQuit || currentAppleEventIsSystemQuit()
+        let fromSystem = currentAppleEventIsSystemQuit() || systemQuit
+        if quitting {
+            if fromSystem { shortenWaitForSystemQuit() }
+            return .terminateLater
+        }
         let browserRunning = observedApp.map { !$0.isTerminated } == true && observedBrowser != nil
         let plan = quitPlan(systemQuit: fromSystem, browserRunning: browserRunning)
         if plan == .askAboutBrowser, let app = observedApp, let browser = observedBrowser {
@@ -411,7 +427,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             return .terminateCancel
         }
         if fromSystem {
-            systemQuit = true
+            systemQuitUntil = Date().addingTimeInterval(15)
             dismissQuitQuestion()
         }
         quitting = true
@@ -421,11 +437,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         tunnelStatus.stringValue = "Stopping the tunnels…"
         tunnelStatus.textColor = .secondaryLabelColor
         var replied = false
-        let reply = {
+        let reply = { [weak self] in
             guard !replied else { return }
             replied = true
+            self?.replyToTerminate = nil
             NSApp.reply(toApplicationShouldTerminate: true)
         }
+        replyToTerminate = reply
         let group = DispatchGroup()
         for run in runs.values {
             group.enter()
@@ -433,9 +451,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
         }
         group.notify(queue: .main, execute: reply)
         // A system quit can't wait on a slow engine; the next start removes any tunnel left behind.
-        if plan == .stopTunnelsQuickly {
-            DispatchQueue.main.asyncAfter(deadline: .now() + systemQuitTunnelTimeout, execute: reply)
-        }
+        if plan == .stopTunnelsQuickly { shortenWaitForSystemQuit() }
         return .terminateLater
     }
 
@@ -456,16 +472,16 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
             choices = [
                 ("Restart \(name)", { [weak self] in
                     self?.status.stringValue = "Restarting \(name)…"
-                    self?.quit([app]) { self?.reopenWithoutRules(browser) { NSApp.terminate(nil) } }
+                    self?.quit([app]) { self?.reopenWithoutRules(browser) { self?.terminateUnlessSystemQuit() } }
                 }),
-                ("Quit \(name)", { [weak self] in self?.quit([app]) { NSApp.terminate(nil) } }),
+                ("Quit \(name)", { [weak self] in self?.quit([app]) { self?.terminateUnlessSystemQuit() } }),
                 ("Leave It Running", leave),
             ]
         case .separate:
             alert.messageText = "Quit the SiteHop \(name) too?"
             alert.informativeText = "This \(name) profile is there for SiteHop’s rules. Once SiteHop quits, the listed sites stop loading in it. Its logins stay for the next launch."
             choices = [
-                ("Quit Both", { [weak self] in self?.quit([app]) { NSApp.terminate(nil) } }),
+                ("Quit Both", { [weak self] in self?.quit([app]) { self?.terminateUnlessSystemQuit() } }),
                 ("Leave It Running", leave),
             ]
         }
@@ -481,8 +497,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSMen
     }
 
     /// Opens the browser's usual profile again without SiteHop's rules, with the tabs it had, then calls `next`.
+    /// The last step of a choice in the quit question; a logout, restart or shutdown has its own quit under way.
+    private func terminateUnlessSystemQuit() {
+        if !systemQuit { NSApp.terminate(nil) }
+    }
+
     private func reopenWithoutRules(_ browser: Browser, then next: @escaping () -> Void) {
-        guard let url = browser.url else { next(); return }
+        guard !systemQuit, let url = browser.url else { next(); return }
         let options = NSWorkspace.OpenConfiguration()
         options.arguments = ["--restore-last-session"]
         NSWorkspace.shared.openApplication(at: url, configuration: options) { _, _ in
