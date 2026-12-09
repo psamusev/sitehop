@@ -4,7 +4,7 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-09
+The first public release will be 1.0.0. Until then, this section lists what it contains.
 
 ### Fixed
 
@@ -39,5 +39,4 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 - A saved file that can't be read is moved aside as `<name>.unreadable-<date>` and the profile starts fresh; the window and the command line say which profile it was.
 - GitHub Actions workflows: build and tests on every pull request and push to main, and a **Release** button in the Actions tab that sets the version, updates the changelog, tags it and publishes a release with the zipped app and its SHA-256 checksum.
 
-[Unreleased]: https://github.com/psamusev/sitehop/compare/v0.1.1...HEAD
-[0.1.1]: https://github.com/psamusev/sitehop/releases/tag/v0.1.1
+[Unreleased]: https://github.com/psamusev/sitehop/commits/main
