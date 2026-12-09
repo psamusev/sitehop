@@ -36,9 +36,9 @@ SiteHop keeps everything it stores in `~/Library/Application Support/SiteHop`, o
 
 | Path | Purpose |
 | --- | --- |
-| `~/Library/Application Support/SiteHop/profiles/<name>/` | One imported profile: `settings.json` (domains and port), `openvpn/profile.source.conf` and its certificate and key files, the generated `openvpn/profile.conf`, `servers.json` (server list, ticks, results), `openvpn_user` / `openvpn_password`, and `.tunnel.lock`. Folders are `0700` and files `0600` |
+| `~/Library/Application Support/SiteHop/profiles/<name>/` | One imported profile: `settings.json` (domains and port), `openvpn/profile.source.conf` and its certificate and key files, the generated `openvpn/profile.conf`, `servers.json` (server list, ticks, results), `openvpn_user` / `openvpn_password`, and `.tunnel.lock`. Folders are `0700` and files `0600`. The `openvpn/` folder, `openvpn_user` and `openvpn_password` are excluded from Time Machine and other backups; `settings.json` is not |
 | `~/Library/Application Support/SiteHop/Browsers/<bundle id>/` | Data folder of a browser's separate SiteHop profile, such as `Browsers/com.google.Chrome/`. The launcher finds a separate instance through the `SingletonLock` in its folder |
 
-Imported profiles and credentials stay out of this project and out of the app bundle.
+Imported profiles and credentials stay out of this project and out of the app bundle. Credentials are protected by file permissions like `~/.ssh` keys, not the Keychain, and are kept out of backups so a backup disk never holds a copy. Profiles imported by an earlier version are excluded the first time SiteHop loads them.
 
 The launcher does not install an extension or change macOS proxy settings. The selected profile, browser and mode persist through `UserDefaults`; each profile's domains and port live in its own `settings.json`. The bundle identifier is `io.github.psamusev.sitehop`.
