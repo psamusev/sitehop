@@ -11,13 +11,13 @@ SiteHop lives in the menu bar, like most VPN apps: an icon at the top right of t
 | Green | Every running tunnel works: its domains load through it. |
 | Orange | A tunnel is starting, its domains are being checked, or servers are being switched. Orange wins while anything is in progress. |
 | Red | A site fails or a tunnel didn't start. |
-| Grey | Nothing runs: no profile has domains. |
+| Grey | Nothing runs: no profile has domains, or no tunnel is running. |
 
 **The menu** lists each profile with its state, exit place and server, then offers:
 
-- **Check Domains** checks every profile that has domains, as the window's button does.
-- **Switch Server** leaves the server in use for the next ticked server that loads every domain (the same switching that happens by itself when a site fails). With several profiles it lists them.
-- **Launch Browser** / **Relaunch Browser** does what the window's button does, and is available under the same conditions. If the launch fails, the window opens with the message.
+- **Check Domains** checks all running profiles (every profile whose tunnel is starting, ready or failed), using the lists as saved. If the window has an edit that isn't saved, the menu opens the window instead, so you decide about the edit first.
+- **Switch Server (*profile*)** leaves that profile's server for the next ticked server that loads every domain (the same switching that happens by itself when a site fails). With several running profiles it is **Switch Server** with a submenu naming each profile. It is unavailable for a profile with no other ticked server.
+- **Launch Browser** / **Relaunch Browser** does what the window's button does, and is available under the same conditions (and, like the other actions, not while SiteHop is quitting or asking about the browser). With an unsaved edit in the window, it opens the window instead. If the launch fails, the window opens with the message.
 - **Open SiteHop…** brings the window to the front.
 - **Open at Login** starts SiteHop when you log in. It uses the system's login items, so it also shows, and can be switched off, in System Settings → General → Login Items. A checkmark means it is on. If macOS asks for approval, the item says so and opens Login Items. Moving SiteHop to the Applications folder first is the most reliable way to keep the login item working.
 - **About SiteHop** shows the version; include it in bug reports.

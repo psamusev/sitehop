@@ -169,6 +169,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let switchable = profiles.filter(\.canSwitch)
         let switchItem = NSMenuItem(title: "Switch Server", action: nil, keyEquivalent: "")
         if switchable.count == 1 {
+            switchItem.title = "Switch Server (\(switchable[0].name))"
             switchItem.action = #selector(switchServer(_:))
             switchItem.target = self
             switchItem.representedObject = switchable[0].name
@@ -213,6 +214,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         // Terminating goes through the launcher's quit handling, which asks about a browser it started.
         let quit = NSMenuItem(title: "Quit SiteHop", action: #selector(quitApp), keyEquivalent: "")
         quit.target = self
+        quit.isEnabled = launcher.menuActionsEnabled
         menu.addItem(quit)
     }
 
