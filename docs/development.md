@@ -78,7 +78,7 @@ For an Intel Mac on macOS 13–26, build a universal app with `UNIVERSAL=1 ./bui
 npm test
 ```
 
-`npm test` runs `node --test 'tests/e2e/*.test.js'`; either works. These are end-to-end tests: they run the built app's command-line tools as a user would, and evaluate the PAC it writes as JavaScript, the way the browser does. They use `bin/SiteHop.app`, or the executable in `SITEHOP_BIN`. Each test sets `SITEHOP_DATA_DIR` to its own temporary folder, so it never touches your real profiles. None needs Docker, a VPN profile or the network beyond resolving `localhost`.
+`npm test` runs `node --test 'tests/e2e/*.test.js'`; either works. These are end-to-end tests: they run the built app's command-line tools as a user would, and evaluate the PAC it writes as JavaScript, the way the browser does. They use `bin/SiteHop.app`, or the executable in `SITEHOP_BIN`. Each test sets `SITEHOP_DATA_DIR` to its own temporary folder, so it never touches your real profiles. Each test also sets `SITEHOP_DOCKER` to a path that doesn't exist, which makes the app behave as if no docker command were installed, so a test can never reach your real engine or its tunnels (set it to a docker executable to use that one instead). None needs Docker, a VPN profile or the network beyond resolving `localhost`.
 
 | Test file | Covers |
 | --- | --- |
@@ -86,6 +86,7 @@ npm test
 | [tests/e2e/profile-import.test.js](../tests/e2e/profile-import.test.js) | Conversion, credentials, permissions, replacing, zips, rejected profiles |
 | [tests/e2e/server-pool.test.js](../tests/e2e/server-pool.test.js) | Server lists, `profile.conf`, ticks, unlisted servers, unresolvable hosts |
 | [tests/e2e/profiles.test.js](../tests/e2e/profiles.test.js) | Several profiles: ports, domain lists, overlap warning, longest-match PAC, replacing keeps settings |
+| [tests/e2e/delete-profile.test.js](../tests/e2e/delete-profile.test.js) | Deleting a profile: folder, list, PAC, unknown names |
 | [tests/e2e/helpers.js](../tests/e2e/helpers.js) | Shared workspace, runner and PAC evaluation |
 
 The live checks in [Command-line tools](command-line.md) and [Troubleshooting](troubleshooting.md) do use Docker and the real tunnels.

@@ -279,10 +279,19 @@ enum ProfileStore {
             if dockerEngineAnswers() {
                 do { try removeTunnelProject(composeProject(name)) } catch { warning = error.localizedDescription }
             }
+            // Renamed to a hidden name first: the profile is gone from the list at once, and a failure while removing
+            // the files can't leave a half-deleted profile in it.
+            let manager = FileManager.default
+            let doomed = profilesDirectory.appendingPathComponent(".deleting-\(UUID().uuidString)", isDirectory: true)
             do {
-                try FileManager.default.removeItem(at: directory(for: name))
+                try manager.moveItem(at: directory(for: name), to: doomed)
             } catch {
                 throw SetupError("The folder of “\(name)” couldn’t be removed: \(error.localizedDescription)")
+            }
+            do {
+                try manager.removeItem(at: doomed)
+            } catch {
+                throw SetupError("“\(name)” is deleted, but some of its files remain in \(doomed.path): \(error.localizedDescription)")
             }
             return warning
         }

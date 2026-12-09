@@ -78,9 +78,13 @@ enum Settings {
 
     /// Gives every profile without settings, or without a port, the lowest free port; a profile without settings gets an
     /// empty domain list, which is off. Ports of files that can't be used (newer version) stay reserved when known.
+    /// Ports of profiles deleted while a launched browser still routes to them; not given to a new profile until the
+    /// next launch, so that browser's old rules never reach another profile's tunnel. Main thread only.
+    nonisolated(unsafe) static var reservedPorts = Set<Int>()
+
     static func ensure() {
         let names = ProfileStore.names()
-        var used = Set<Int>()
+        var used = reservedPorts
         var missing: [(name: String, settings: ProfileSettings)] = []
         for name in names {
             switch read(name) {

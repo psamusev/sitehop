@@ -20,7 +20,8 @@ const executable = process.env.SITEHOP_BIN
 function workspace(t) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'sitehop-test-'));
   const data = path.join(work, 'data');
-  const env = { ...process.env, SITEHOP_DATA_DIR: data };
+  // SITEHOP_DOCKER points at nothing, so no test can reach the developer's real Docker engine.
+  const env = { ...process.env, SITEHOP_DATA_DIR: data, SITEHOP_DOCKER: path.join(work, 'no-docker') };
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   return {
     work,
