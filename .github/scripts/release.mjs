@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Helpers for .github/workflows/promote.yml. Plain Node, no dependencies, so each step can be run by hand:
+// Helpers for .github/workflows/release.yml. Plain Node, no dependencies, so each step can be run by hand:
 //   release.mjs plist-version <Info.plist>                 print CFBundleShortVersionString
 //   release.mjs next-version <current> [requested]         print the version to release, or fail
 //   release.mjs check-changelog <CHANGELOG.md>             fail unless [Unreleased] has entries
