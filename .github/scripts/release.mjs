@@ -7,6 +7,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+// CHANGELOG.md is read with CRLF line endings turned into LF and written back with LF.
+const readText = (file) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 function fail(message) {
@@ -91,12 +94,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(nextVersion(args[0], args[1]));
       break;
     case "check-changelog":
-      if (!hasEntries(readFileSync(args[0], "utf8"))) fail("The [Unreleased] section of CHANGELOG.md has no entries; nothing to release.");
+      if (!hasEntries(readText(args[0]))) fail("The [Unreleased] section of CHANGELOG.md has no entries; nothing to release.");
       break;
     case "changelog": {
       const [file, version, date] = args;
       if (!SEMVER.test(version) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) fail("Usage: changelog <file> <X.Y.Z> <YYYY-MM-DD>");
-      writeFileSync(file, rewriteChangelog(readFileSync(file, "utf8"), version, date));
+      writeFileSync(file, rewriteChangelog(readText(file), version, date));
       break;
     }
     default:

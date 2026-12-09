@@ -96,8 +96,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
-          gh release create "$TAG" "SiteHop-$VERSION.zip" \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
-            --title "SiteHop $VERSION" \
-            --notes-file notes.md
+          # Safe to re-run: a failed attempt may have left a release or draft behind.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" "SiteHop-$VERSION.zip" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "SiteHop $VERSION" --notes-file notes.md --draft=false
+          else
+            gh release create "$TAG" "SiteHop-$VERSION.zip" \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --title "SiteHop $VERSION" \
+              --notes-file notes.md
+          fi
