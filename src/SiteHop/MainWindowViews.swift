@@ -53,6 +53,13 @@ final class KeyTable: NSTableView {
         }
         super.keyDown(with: event)
     }
+
+    /// A table lets a click put the cursor in a text field only when the field's row is selected, and the
+    /// "Add a site" row is never selected; so a click on an editable field goes to the field at once.
+    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
+        if let field = responder as? NSTextField, field.isEditable { return true }
+        return super.validateProposedFirstResponder(responder, for: event)
+    }
 }
 
 /// The sidebar: the VPNs with a status dot each, and + and − under them, as in System Settings and Mail.
@@ -223,6 +230,15 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     @objc private func removeClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onRemove?($0) } }
 }
 
+/// The "Add a site" row: a click anywhere on it, not only on its field or +, puts the cursor in the field.
+final class AddSiteRow: NSStackView {
+    var onClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) { onClick?() }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+}
+
 /// The sites of one VPN, one row each with its status, and an "Add a site" row at the end.
 final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     let view = NSScrollView()
@@ -270,6 +286,8 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
         addField.isBordered = false
         addField.drawsBackground = false
         addField.focusRingType = .none
+        // The field takes the rest of the row, so a click anywhere after the text lands in it.
+        addField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         addField.font = .systemFont(ofSize: 13)
         addField.target = self
         addField.action = #selector(addSite)
@@ -359,9 +377,13 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard rows.indices.contains(row) else {
-            let stack = NSStackView(views: [addButton, addField])
+            let stack = AddSiteRow(views: [addButton, addField])
             stack.spacing = 8
             stack.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
+            stack.onClick = { [weak self] in
+                guard let self, self.editable else { return }
+                self.focusAddField()
+            }
             return stack
         }
         let site = rows[row]
