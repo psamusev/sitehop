@@ -188,6 +188,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // So is installing or removing a browser.
         NotificationCenter.default.addObserver(self, selector: #selector(browserChoiceChanged),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)), name: NSWindow.willCloseNotification, object: nil)
         // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
         DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
         watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
@@ -444,6 +445,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    /// SiteHop Help in the Help menu: the Usage page.
+    @objc private func openHelp() {
+        NSWorkspace.shared.open(usageURL)
+    }
+
     @objc private func openRequirements() {
         NSWorkspace.shared.open(requirementsURL)
     }
@@ -471,6 +477,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         appMenuItem.submenu?.addItem(withTitle: "Remove VPN…", action: #selector(removeSelectedVPN), keyEquivalent: "")
         appMenuItem.submenu?.addItem(withTitle: "Check Sites", action: #selector(checkSelectedSites), keyEquivalent: "r")
         appMenuItem.submenu?.addItem(.separator())
+        appMenuItem.submenu?.addItem(withTitle: "Hide SiteHop", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenuItem.submenu?.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers?.keyEquivalentModifierMask = [.command, .option]
+        appMenuItem.submenu?.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Quit SiteHop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(appMenuItem)
         let edit = NSMenu(title: "Edit")
@@ -484,7 +495,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let editItem = NSMenuItem()
         editItem.submenu = edit
         menu.addItem(editItem)
-        // Without a Dock icon the menus show only while the window is in front, but the shortcuts must work there.
+        // The menus show while a SiteHop window is open, when SiteHop is a regular app (see showAsApp).
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -492,6 +503,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windowItem.submenu = windowMenu
         menu.addItem(windowItem)
         NSApp.windowsMenu = windowMenu
+        let helpMenu = NSMenu(title: "Help")
+        let help = helpMenu.addItem(withTitle: "SiteHop Help", action: #selector(openHelp), keyEquivalent: "?")
+        help.target = self
+        let helpItem = NSMenuItem()
+        helpItem.submenu = helpMenu
+        menu.addItem(helpItem)
+        NSApp.helpMenu = helpMenu
         NSApp.mainMenu = menu
     }
 
@@ -1431,6 +1449,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Brings the window to the front, also from the menu bar.
     func showWindow() {
+        showAsApp()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { [weak self] in self?.offerUpdateChecks() }
@@ -1453,6 +1472,32 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     // MARK: Servers
+
+    // MARK: Dock icon and menus
+
+    /// While a SiteHop window is open, SiteHop is a regular app: its menus show at the top of the screen, and it has a
+    /// Dock icon and a place in ⌘-Tab. A menu bar-only (accessory) app gets neither, so its window would have no menus.
+    /// Set before activating, because the menu bar follows the policy the app had when it became active.
+    func showAsApp() {
+        guard NSApp.activationPolicy() != .regular else { return }
+        NSApp.setActivationPolicy(.regular)
+    }
+
+    /// The windows that keep SiteHop a regular app: the main window and Settings, open or minimised. Not alerts or the About panel.
+    private var hasOpenWindow: Bool {
+        NSApp.windows.contains { !($0 is NSPanel) && $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }
+    }
+
+    /// Back to the menu bar only once the last SiteHop window closes.
+    @objc private func windowClosed(_ notification: Notification) {
+        // The closing window still counts as visible until it is gone.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.quitting, !self.hasOpenWindow, NSApp.activationPolicy() == .regular else { return }
+            NSApp.setActivationPolicy(.accessory)
+            // Without a window to show, give the menus at the top of the screen back to the app underneath.
+            if NSApp.modalWindow == nil { NSApp.hide(nil) }
+        }
+    }
 
     /// Opens Settings, on a tab when given.
     func showSettings(_ tab: SettingsWindow.Tab? = nil, vpn: String? = nil) {
