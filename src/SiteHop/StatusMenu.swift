@@ -109,6 +109,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return image
     }
 
+    /// Marks the items whose image is a state dot.
+    private static let dotTag = 1
+
     private static func dot(_ color: NSColor) -> NSImage {
         NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
             color.setFill()
@@ -134,6 +137,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let header = NSMenuItem(title: "SiteHop: " + state.summary, action: #selector(openWindow), keyEquivalent: "")
         header.target = self
         header.image = StatusMenu.dot(state.color)
+        header.tag = StatusMenu.dotTag
         menu.addItem(header)
         menu.addItem(.separator())
 
@@ -163,6 +167,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             line.target = self
             line.representedObject = profile.name
             line.image = StatusMenu.dot(profile.health.color)
+            line.tag = StatusMenu.dotTag
             menu.addItem(line)
         }
         menu.addItem(.separator())
@@ -208,6 +213,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         quit.target = self
         quit.isEnabled = launcher.menuActionsEnabled
         menu.addItem(quit)
+
+        // From macOS 27, AppKit picks which menu images show: it hides the state dots and gives some items its own symbol,
+        // such as a gear for Settings…. The dots carry the state, so they always show; nothing else shows an image.
+        if #available(macOS 27, *) {
+            for item in menu.items { item.preferredImageVisibility = item.tag == StatusMenu.dotTag ? .visible : .hidden }
+        }
     }
 
     /// A greyed-out, indented line under an item that says why.
