@@ -2,7 +2,7 @@
 
 The window, step by step. The [README](../README.md#get-started) has the short version.
 
-SiteHop lives in the menu bar, like most VPN apps: an icon at the top right of the screen and no Dock icon. The window answers one question: which sites go through which VPN, and do they work? Choices you make once, such as the browser, are in [Settings](#settings). The window opens the first time you start SiteHop and whenever there is no VPN; after that SiteHop starts in the menu bar with its VPNs connected, and you open the window from the menu.
+SiteHop lives in the menu bar, like most VPN apps: an icon at the top right of the screen and no Dock icon. The window answers one question: which sites go through which VPN, and do they work? Choices you make once, such as the browser, are in [Settings](#settings). The window opens the first time you start SiteHop and whenever there is no VPN; after that SiteHop starts in the menu bar with its VPNs connected, and you open the window from the menu. While the window or Settings is open, SiteHop is also in the Dock and in **⌘-Tab**, and its menus (SiteHop, Edit, Window, Help) are at the top of the screen; closing the last of them takes it back to the menu bar only. **Help → SiteHop Help** opens this page.
 
 In SiteHop, the thing you add is a **VPN**: one OpenVPN profile from your provider, with its own list of **sites**. ("Profile" in Settings means the browser profile.)
 

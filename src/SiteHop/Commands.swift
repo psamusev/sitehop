@@ -51,6 +51,7 @@ func runCommand(_ executable: String, _ arguments: [String], timeout: TimeInterv
 
 /// The Requirements page, where the options for an engine are listed.
 let requirementsURL = URL(string: "https://github.com/psamusev/sitehop/blob/main/docs/requirements.md")!
+let usageURL = URL(string: "https://github.com/psamusev/sitehop/blob/main/docs/usage.md")!
 
 /// What every place that finds docker missing says, in the window and on the command line. Names no engine or product.
 let dockerMissingMessage = "SiteHop needs a Docker engine with its command line tool to run tunnels. The docker command can’t be found. Requirements lists the options."

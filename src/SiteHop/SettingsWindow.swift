@@ -94,6 +94,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         // Looks for browsers again, which refreshes this window too.
         launcher.browserChoiceChanged()
         if let vpn, ProfileStore.names().contains(vpn) { showServers(of: vpn) }
+        launcher.showAsApp()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
