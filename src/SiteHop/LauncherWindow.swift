@@ -59,8 +59,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let detailsButton = NSButton()
     private let detailsBox = NSStackView()
     private let detailsText = NSTextView()
-    /// In the header while the VPN is connected: checks its sites now, without waiting for the 10-minute check.
-    private let checkSitesButton = NSButton()
+    /// In the header while a site fails: checks the VPN's sites again now, without waiting for the 10-minute check.
+    private let checkAgainButton = NSButton()
     /// Why the bottom button is there: the running browser has old rules, or opening it relaunches it.
     private let relaunchNote = NSTextField(wrappingLabelWithString: "")
     private let launch = NSButton()
@@ -210,6 +210,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         vpnList.onRename = { [weak self] name in self?.renameVPN(name) }
         vpnList.onShowServers = { [weak self] name in self?.showSettings(.advanced, vpn: name) }
         vpnList.onSwitchServer = { [weak self] name in self?.switchServerNow(name) }
+        vpnList.onCheckSites = { [weak self] name in self?.checkSites(name) }
+        vpnList.canCheckSites = { [weak self] name in self?.canCheckSites(name) ?? false }
         vpnList.canSwitchServer = { [weak self] name in self?.canSwitchServer(name) ?? false }
         siteList.onAdd = { [weak self] text in self?.addSite(text) ?? false }
         siteList.onRemove = { [weak self] domain in self?.removeSite(domain) }
@@ -252,12 +254,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         titles.spacing = 2
         titles.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         stateLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        checkSitesButton.title = "Check Sites"
-        checkSitesButton.bezelStyle = .rounded
-        checkSitesButton.target = self
-        checkSitesButton.action = #selector(checkSitesClicked)
-        checkSitesButton.isHidden = true
-        let header = NSStackView(views: [titles, NSView(), checkSitesButton, tryAgainButton])
+        checkAgainButton.title = "Check Again"
+        checkAgainButton.bezelStyle = .rounded
+        checkAgainButton.target = self
+        checkAgainButton.action = #selector(checkSelectedSites)
+        checkAgainButton.isHidden = true
+        let header = NSStackView(views: [titles, NSView(), checkAgainButton, tryAgainButton])
         header.alignment = .centerY
 
         let installButton = NSButton(title: "How to Install", target: self, action: #selector(openRequirements))
@@ -344,6 +346,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         [sidebar, content].forEach(main.addArrangedSubview)
         main.spacing = 0
+        // The content fills the window beside the fixed-width sidebar, whatever its rows need; without this it
+        // shrinks to its widest row, such as the site list once the browser note and button hide.
+        main.distribution = .fill
+        content.setContentHuggingPriority(.defaultLow, for: .horizontal)
         main.alignment = .top
         sidebar.heightAnchor.constraint(equalTo: main.heightAnchor).isActive = true
         content.heightAnchor.constraint(equalTo: main.heightAnchor).isActive = true
@@ -463,6 +469,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Add VPN…", action: #selector(chooseProfileFile), keyEquivalent: "o")
         appMenuItem.submenu?.addItem(withTitle: "Remove VPN…", action: #selector(removeSelectedVPN), keyEquivalent: "")
+        appMenuItem.submenu?.addItem(withTitle: "Check Sites", action: #selector(checkSelectedSites), keyEquivalent: "r")
         appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Quit SiteHop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(appMenuItem)
@@ -860,7 +867,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action == #selector(removeSelectedVPN) ? selectedName != nil && !busy : true
+        switch item.action {
+        case #selector(removeSelectedVPN): return selectedName != nil && !busy
+        case #selector(checkSelectedSites): return selectedName.map(canCheckSites) ?? false
+        default: return true
+        }
     }
 
     @objc private func removeSelectedVPN() {
@@ -1090,10 +1101,24 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: Domain check
 
-    /// Check Sites in the header: every site of the VPN, on the server in use.
-    @objc private func checkSitesClicked() {
+    /// Whether the VPN's sites can be checked now: it is connected and nothing else runs for it.
+    func canCheckSites(_ name: String) -> Bool {
+        guard ProfileStore.names().contains(name) else { return false }
+        let run = self.run(name)
+        return menuActionsEnabled && run.isActive && run.tunnel.isReady && !run.checking && !run.serverTesting && !busy
+            && dockerMissing == nil
+    }
+
+    /// Check Again in the header, Check Sites (⌘R) in the SiteHop menu: every site of the selected VPN.
+    @objc private func checkSelectedSites() {
+        if let name = selectedName { checkSites(name) }
+    }
+
+    /// Every site of the VPN, on the server in use. Also Check Sites on a VPN's right-click menu.
+    func checkSites(_ name: String) {
+        guard canCheckSites(name) else { return }
         launchAfterCheck = nil
-        guard let run = selectedRun, run.isActive, run.tunnel.isReady, !run.checking, !run.serverTesting, !busy else { return }
+        let run = self.run(name)
         runDomainCheck(run, full: true)
     }
 
@@ -1329,14 +1354,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Check Sites shows while the VPN is connected, and waits while a check, a server switch or a launch runs.
+    /// Check Again shows only while a site fails, as the one thing to do about it; when every site works there is
+    /// nothing to act on, and Check Sites (⌘R or right-click) is there for a site that fails only in the browser.
     private func updateCheckButton() {
-        guard let run = selectedRun, run.isActive, run.tunnel.isReady, dockerMissing == nil else {
-            checkSitesButton.isHidden = true
+        guard let run = selectedRun, run.isActive, run.tunnel.isReady, run.failedCount > 0, !run.checking, !run.serverTesting,
+              dockerMissing == nil else {
+            checkAgainButton.isHidden = true
             return
         }
-        checkSitesButton.isHidden = false
-        checkSitesButton.isEnabled = !run.checking && !run.serverTesting && !busy && menuActionsEnabled
+        checkAgainButton.isHidden = false
+        // Greyed out while the browser launches or SiteHop quits.
+        checkAgainButton.isEnabled = canCheckSites(run.name)
     }
 
     /// Launch waits until every running tunnel has finished its domain check, so the browser starts on checked tunnels.

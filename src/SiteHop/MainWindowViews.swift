@@ -69,6 +69,9 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     var onRename: ((String) -> Void)?
     var onShowServers: ((String) -> Void)?
     var onSwitchServer: ((String) -> Void)?
+    var onCheckSites: ((String) -> Void)?
+    /// Whether Check Sites applies to a VPN right now: it is connected and idle.
+    var canCheckSites: ((String) -> Bool)?
     /// Whether Switch Server applies to a VPN right now: it is connected, idle, and has another ticked server.
     var canSwitchServer: ((String) -> Bool)?
 
@@ -185,7 +188,7 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         onSelect?(items[table.selectedRow].name)
     }
 
-    /// Right-click: Rename…, Show Servers, Switch Server and Remove VPN… for the clicked VPN.
+    /// Right-click: Rename…, Show Servers, Check Sites, Switch Server and Remove VPN… for the clicked VPN.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard items.indices.contains(table.clickedRow), enabled else { return }
@@ -196,6 +199,11 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             item.representedObject = name
             menu.addItem(item)
         }
+        let check = NSMenuItem(title: "Check Sites", action: #selector(checkClicked(_:)), keyEquivalent: "")
+        check.target = self
+        check.representedObject = name
+        check.isEnabled = canCheckSites?(name) ?? false
+        menu.addItem(check)
         let switchServer = NSMenuItem(title: "Switch Server", action: #selector(switchClicked(_:)), keyEquivalent: "")
         switchServer.target = self
         switchServer.representedObject = name
@@ -210,6 +218,7 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     @objc private func renameClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onRename?($0) } }
     @objc private func serversClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onShowServers?($0) } }
+    @objc private func checkClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onCheckSites?($0) } }
     @objc private func switchClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onSwitchServer?($0) } }
     @objc private func removeClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onRemove?($0) } }
 }
@@ -219,6 +228,8 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
     let view = NSScrollView()
     private let table = KeyTable()
     private let addField = NSTextField()
+    /// The + in front of the field: adds what is typed, like Return, or puts the cursor in the empty field.
+    private let addButton = NSButton()
     private var rows: [SiteRow] = []
 
     /// Returns false when the text isn't a site; the field then keeps it.
@@ -229,6 +240,7 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
         didSet {
             guard editable != oldValue else { return }
             addField.isEnabled = editable
+            addButton.isEnabled = editable
             reloadSiteRows()
         }
     }
@@ -262,6 +274,14 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
         addField.target = self
         addField.action = #selector(addSite)
         addField.cell?.sendsActionOnEndEditing = false
+        addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Add Site")
+        addButton.isBordered = false
+        addButton.imagePosition = .imageOnly
+        addButton.contentTintColor = .secondaryLabelColor
+        addButton.toolTip = "Add Site"
+        addButton.target = self
+        addButton.action = #selector(addClicked)
+        addButton.widthAnchor.constraint(equalToConstant: 16).isActive = true
     }
 
     func reload(_ rows: [SiteRow]) {
@@ -309,6 +329,10 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
         addField.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
     }
 
+    @objc private func addClicked() {
+        if addField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { focusAddField() } else { addSite() }
+    }
+
     @objc private func addSite() {
         let text = addField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -335,12 +359,9 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard rows.indices.contains(row) else {
-            let plus = NSImageView(image: NSImage(systemSymbolName: "plus", accessibilityDescription: nil) ?? NSImage())
-            plus.contentTintColor = .tertiaryLabelColor
-            let stack = NSStackView(views: [plus, addField])
+            let stack = NSStackView(views: [addButton, addField])
             stack.spacing = 8
             stack.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-            plus.widthAnchor.constraint(equalToConstant: 16).isActive = true
             return stack
         }
         let site = rows[row]
