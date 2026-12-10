@@ -346,6 +346,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         [sidebar, content].forEach(main.addArrangedSubview)
         main.spacing = 0
+        // The content fills the window beside the fixed-width sidebar, whatever its rows need; without this it
+        // shrinks to its widest row, such as the site list once the browser note and button hide.
+        main.distribution = .fill
+        content.setContentHuggingPriority(.defaultLow, for: .horizontal)
         main.alignment = .top
         sidebar.heightAnchor.constraint(equalTo: main.heightAnchor).isActive = true
         content.heightAnchor.constraint(equalTo: main.heightAnchor).isActive = true
