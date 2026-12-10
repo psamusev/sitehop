@@ -562,7 +562,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let choices: [(title: String, action: () -> Void)]
         let leave = { [weak self] in
             self?.observedApp = nil
-            NSApp.terminate(nil)
+            self?.terminateUnlessSystemQuit()
         }
         switch mode {
         case .usual:
@@ -597,8 +597,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Opens the browser's usual profile again without SiteHop's rules, with the tabs it had, then calls `next`.
     /// The last step of a choice in the quit question; a logout, restart or shutdown has its own quit under way.
+    /// Quits on the next pass of the run loop rather than from the caller. The choices end in a block on the main
+    /// queue, and quitting from there would deadlock: macOS waits for the tunnels to stop before it quits, and their
+    /// completions are main-queue blocks too, which can't run until the block that is waiting for them returns.
     private func terminateUnlessSystemQuit() {
-        if !systemQuit { NSApp.terminate(nil) }
+        guard !systemQuit else { return }
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 
     private func reopenWithoutRules(_ browser: Browser, then next: @escaping () -> Void) {
