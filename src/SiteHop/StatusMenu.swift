@@ -132,15 +132,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         // Installing or removing a browser shows here without a restart.
         launcher.browserChoiceChanged()
         let profiles = launcher.statusProfiles()
-        let state = overallState(profiles.map(\.health))
-        // Status lines are enabled and open the window, so macOS draws their text in the normal colour, not greyed out.
-        let header = NSMenuItem(title: "SiteHop: " + state.summary, action: #selector(openWindow), keyEquivalent: "")
-        header.target = self
-        header.image = StatusMenu.dot(state.color)
-        header.tag = StatusMenu.dotTag
-        menu.addItem(header)
-        menu.addItem(.separator())
-
         if let release = Updates.shared.available {
             let news = NSMenuItem(title: "SiteHop \(release.version) is available", action: nil, keyEquivalent: "")
             news.isEnabled = false
@@ -162,6 +153,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             none.isEnabled = false
             menu.addItem(none)
         }
+        // No summary line: the icon's colour sums up the VPNs, and its tooltip says it in words.
+        // The VPN lines are enabled and open the window, so macOS draws their text in the normal colour, not greyed out.
         for profile in profiles {
             let line = NSMenuItem(title: "\(profile.name): \(profile.state)", action: #selector(openVPN(_:)), keyEquivalent: "")
             line.target = self
