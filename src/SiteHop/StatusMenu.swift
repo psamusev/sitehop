@@ -216,8 +216,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         // From macOS 27, AppKit picks which menu images show: it hides the state dots and gives some items its own symbol,
         // such as a gear for Settings…. The dots carry the state, so they always show; nothing else shows an image.
-        if #available(macOS 27, *) {
-            for item in menu.items { item.preferredImageVisibility = item.tag == StatusMenu.dotTag ? .visible : .hidden }
+        // Set by name, because the release builds use an SDK that predates the property: 1 is visible, 2 hidden.
+        for item in menu.items where item.responds(to: NSSelectorFromString("setPreferredImageVisibility:")) {
+            item.setValue(item.tag == StatusMenu.dotTag ? 1 : 2, forKey: "preferredImageVisibility")
         }
     }
 
