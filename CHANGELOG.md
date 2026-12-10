@@ -8,6 +8,7 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 
 ### Fixed
 
+- Choosing **Relaunch *browser***, **Quit *browser*** or **Quit Both** in the question on quitting now quits SiteHop. It used to stop the VPNs, relaunch or quit the browser, and then stay open.
 - Logging out, restarting or shutting down no longer waits on SiteHop's question about the browser: on those, SiteHop asks nothing (and closes the question if it is open), leaves the browser alone, stops the tunnels within a few seconds and lets macOS go on. **Quit SiteHop** and **⌘Q** still ask. `--quit-plan` prints what quitting would do, for tests.
 
 ### Added
