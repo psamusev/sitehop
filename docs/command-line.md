@@ -13,6 +13,8 @@ printf '%s\n' video.example example.com | "$exe" --set-domains 'Name'   # empty 
 "$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines
 "$exe" --print-runtime-config [name] [address]   # the config Gluetun will read, for the chosen or given server
 "$exe" --delete-profile 'Name'            # stop its tunnel and delete the profile's folder; the tunnel is removed only if the engine runs
+"$exe" --rename-profile 'Name' 'New'     # rename a profile, keeping its domains, port, credentials and servers; quit SiteHop first
+"$exe" --site-host 'https://www.example.com/x'   # the site that "Add a site" makes of a typed domain or pasted link; no Docker
 "$exe" --servers [name]                    # server list: * in use, [x] ticked, last result
 "$exe" --test-servers [name]               # test every server with the profile's domains, tick those that pass
 "$exe" --tick-servers 'Name' 1.2.3.4 ...   # tick exactly these servers

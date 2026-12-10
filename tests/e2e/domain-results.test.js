@@ -85,14 +85,14 @@ test('--set-domains and --list-profiles say what still needs a check or a relaun
   assert.equal(added.status, 0, added.stderr);
   assert.match(added.stdout, /1 domain added\./, added.stdout);
   assert.match(added.stdout, /Not checked yet: run --check-domains Local/, added.stdout);
-  assert.match(added.stdout, /relaunch it/, added.stdout);
+  assert.match(added.stdout, /relaunch it from SiteHop/, added.stdout);
   assert.match(run(['--list-profiles']).stdout, /not checked yet: new\.example/);
 
   // A removal needs no check, only a relaunch.
   const removed = run(['--set-domains', 'Local'], 'video.example\n');
   assert.match(removed.stdout, /1 domain removed\./, removed.stdout);
   assert.doesNotMatch(removed.stdout, /Not checked yet/, removed.stdout);
-  assert.match(removed.stdout, /relaunch it/, removed.stdout);
+  assert.match(removed.stdout, /relaunch it from SiteHop/, removed.stdout);
   assert.doesNotMatch(run(['--list-profiles']).stdout, /not checked yet/);
 
   // No change, no reminder.

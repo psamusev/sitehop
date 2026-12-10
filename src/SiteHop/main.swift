@@ -52,7 +52,7 @@ case "--list-profiles":
         let domains = settings.domains.isEmpty ? "off, no domains" : "\(settings.domains.count) domain\(settings.domains.count == 1 ? "" : "s")"
         print("\(name == selected ? "*" : " ") \(name)  port \(settings.port)  \(domains)")
         let pending = Pool.uncheckedDomains(name, settings.domains)
-        if !pending.isEmpty { print("    not checked yet: \(listDomains(pending)). Run --check-domains \(name), or click Check Domains.") }
+        if !pending.isEmpty { print("    not checked yet: \(listDomains(pending)). Run --check-domains \(name), or click Check Sites in the menu bar.") }
     }
     for overlap in overlaps(Settings.all()) {
         print("warning: \(overlap.domain) is in \(overlap.profiles.joined(separator: ", ")); \(overlap.profiles[0]) carries it")
@@ -74,8 +74,8 @@ case "--set-domains":
         let change = DomainChange(from: before, to: settings.domains)
         if let summary = change.summary {
             print("\(summary).")
-            if !change.added.isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or click Check Domains in the window.") }
-            print("A browser started from SiteHop keeps its old rules until you relaunch it.")
+            if !change.added.isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or click Check Sites in the menu bar.") }
+            print("A browser started from SiteHop keeps its old rules until you relaunch it from SiteHop.")
         }
     } catch { fail(error) }
 
@@ -120,6 +120,22 @@ case "--import-profile":
                               user: input.first ?? "", password: input.count > 1 ? input[1] : "")
         if UserDefaults.standard.string(forKey: selectedProfileKey) == nil { ProfileStore.selected = name }
         print("Imported \(name)")
+    } catch { fail(error) }
+
+case "--rename-profile":
+    // --rename-profile <name> <new name>: keeps the domains, port, credentials and servers.
+    do {
+        guard arguments.count >= 3 else { throw SetupError("Usage: --rename-profile <name> <new name>") }
+        let newName = ProfileStore.cleanName(arguments[2])
+        if let warning = try ProfileStore.rename(arguments[1], to: newName) { print("Warning: \(warning)") }
+        print("Renamed \(arguments[1]) to \(newName)")
+    } catch { fail(error) }
+
+case "--site-host":
+    // --site-host <text>: the site that "Add a site" makes of a typed domain or pasted link.
+    do {
+        guard arguments.count >= 2 else { throw SetupError("Usage: --site-host <text>") }
+        print(try siteHost(arguments[1]))
     } catch { fail(error) }
 
 case "--delete-profile":

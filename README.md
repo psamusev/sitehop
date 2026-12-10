@@ -13,7 +13,7 @@ SiteHop sends only the sites you list through another country's VPN, and nothing
 - **Simple setup.** Import the `.ovpn` file or `.zip` your VPN provider gives you, type the domains, and click Launch. SiteHop starts the tunnels, checks that each listed site actually loads through them, and opens your browser with the rules. No system settings, browser extensions or proxy configuration to touch.
 - **Keeps itself working.** VPN servers come and go and some sites block particular servers. SiteHop tests each server, switches to one that works when a site stops loading, and checks again every 10 minutes while it runs.
 
-SiteHop works in Chromium-based browsers (Chrome, Edge, Brave, Vivaldi and others), either in your usual browser profile or in a separate one with its own logins. It routes websites in the browser, not whole Mac apps.
+SiteHop works in Chromium-based browsers (Chrome, Edge, Opera and others), either in your usual browser profile or in a separate one with its own logins. It routes websites in the browser, not whole Mac apps.
 
 Under the hood, each VPN profile runs in its own [Gluetun](https://github.com/qdm12/gluetun) container with a local proxy, and the browser gets routing rules that send each listed domain to its profile's proxy. [How SiteHop works](docs/how-it-works.md) has the details.
 
@@ -30,11 +30,11 @@ You need:
 
 1. Download the SiteHop `.zip` from the latest release on the project's GitHub **Releases** page, unzip it, and move **SiteHop** to your Applications folder.
 2. Open SiteHop. Releases aren't signed with an Apple Developer ID yet, so macOS blocks the first open: go to **System Settings → Privacy & Security** and click **Open Anyway** next to the SiteHop message. Later opens work normally.
-3. Click **Import…** and choose your `.ovpn` or `.zip`, then enter the username and password if the provider uses them.
-4. Type the domains that should use this VPN, one per line, and click **Check Domains**. SiteHop starts the tunnel and shows in green which sites load through it.
-5. Choose your browser and click **Launch**. The listed sites now go through the VPN; everything else doesn't.
+3. Click **Add VPN…** and choose your provider's `.ovpn` or `.zip`, then enter the username and password if the provider uses them.
+4. Add the sites that should use this VPN: type a domain or paste a link and press **Return**. SiteHop connects the VPN and shows ✓ next to each site that opens through it.
+5. Click **Open Chrome** (or the browser you chose in Settings). The listed sites now go through the VPN; everything else doesn't.
 
-Keep SiteHop running while you browse; quitting it stops the tunnels. [Using SiteHop](docs/usage.md) covers several profiles, servers, browser modes and the automatic checks.
+Keep SiteHop running while you browse; quitting it stops the tunnels. [Using SiteHop](docs/usage.md) covers several VPNs, servers, browser modes and the automatic checks.
 
 No release has been published yet. Until then, build the app yourself as described under [Contributing](#contributing).
 
@@ -52,7 +52,7 @@ npm test                         # end-to-end tests (Node.js 24+); no Docker or 
 | Page | What it covers |
 | --- | --- |
 | [Requirements](docs/requirements.md) | Everything SiteHop needs to run, and how to check it |
-| [Using SiteHop](docs/usage.md) | The window step by step: profiles, domains, checks, servers, browsers, the 10-minute watch |
+| [Using SiteHop](docs/usage.md) | The window step by step: VPNs, sites, checks, servers, browsers, the 10-minute watch |
 | [How SiteHop works](docs/how-it-works.md) | Routing rules, from VPN profile to tunnel, server lists, data on your Mac |
 | [Command-line tools](docs/command-line.md) | Scripting and diagnosing tunnels without the window |
 | [Troubleshooting](docs/troubleshooting.md) | Sites that don't load, slow exits, comparing routes by hand |

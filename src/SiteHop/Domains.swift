@@ -33,6 +33,20 @@ func parseDomains(_ text: String, allowEmpty: Bool = false) throws -> [String] {
     return domains
 }
 
+/// The site typed or pasted into "Add a site": a domain, or a link reduced to its host. "www." is kept, because the
+/// rule covers subdomains only below what is listed. Throws when no domain is left.
+func siteHost(_ text: String) throws -> String {
+    var site = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let range = site.range(of: "://") { site = String(site[range.upperBound...]) }
+    site = String(site.prefix { !"/?#".contains($0) })
+    if let at = site.lastIndex(of: "@") { site = String(site[site.index(after: at)...]) }
+    if let colon = site.firstIndex(of: ":") { site = String(site[..<colon]) }
+    guard let domain = try? parseDomains(site).first else {
+        throw SetupError("“\(text)” isn’t a site. Type a domain such as example.com, or paste a link.")
+    }
+    return domain
+}
+
 /// One rule of the PAC: a domain, with its subdomains, goes to the proxy on `port`.
 struct Route: Equatable {
     let domain: String

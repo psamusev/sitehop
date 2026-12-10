@@ -297,6 +297,30 @@ enum ProfileStore {
         }
     }
 
+    /// Renames a profile: removes its tunnel project, named after the profile, when the engine answers, then moves its
+    /// folder. The domains, port, credentials and server list stay. Stop its tunnel first. Blocking.
+    /// Returns a warning when the old tunnel couldn't be removed.
+    static func rename(_ name: String, to newName: String) throws -> String? {
+        guard names().contains(name) else { throw SetupError("There is no VPN “\(name)”.") }
+        guard newName != name else { return nil }
+        guard !names().contains(where: { $0.caseInsensitiveCompare(newName) == .orderedSame && $0 != name }) else {
+            throw SetupError("A VPN named “\(newName)” exists already.")
+        }
+        return try TunnelLock.hold(name) {
+            var warning: String?
+            if dockerEngineAnswers() {
+                do { try removeTunnelProject(composeProject(name)) } catch { warning = error.localizedDescription }
+            }
+            do {
+                try FileManager.default.moveItem(at: directory(for: name), to: directory(for: newName))
+            } catch {
+                throw SetupError("“\(name)” couldn’t be renamed: \(error.localizedDescription)")
+            }
+            if UserDefaults.standard.string(forKey: selectedProfileKey) == name { selected = newName }
+            return warning
+        }
+    }
+
     static func cleanName(_ text: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " ._-"))
         var name = String(text.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })
