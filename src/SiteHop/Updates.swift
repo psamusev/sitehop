@@ -200,7 +200,7 @@ final class Updates {
         defaults.set(true, forKey: updatesAskedKey)
         let alert = NSAlert()
         alert.messageText = "Check for SiteHop updates automatically?"
-        alert.informativeText = "SiteHop would ask GitHub for the latest release when it starts and then once a day at most. GitHub sees your IP address and the request itself: SiteHop’s name and version and your system’s standard request headers. SiteHop sends no identifiers, profiles or domains, and never downloads or installs anything. You can change this any time in SiteHop’s Settings or the menu bar menu."
+        alert.informativeText = "SiteHop would ask GitHub for the latest release when it starts and then once a day at most. GitHub sees your IP address and the request itself: SiteHop’s name and version and your system’s standard request headers. SiteHop sends no identifiers, profiles or domains, and never downloads or installs anything. You can change this any time in SiteHop’s Settings."
         alert.addButton(withTitle: "Check Automatically")
         alert.addButton(withTitle: "Don’t Check")
         let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in

@@ -60,12 +60,6 @@ struct StatusProfile {
     let health: ProfileHealth
     /// "every site works", "connecting…" and so on.
     let state: String
-    /// The place the tunnel's traffic leaves from, such as "Frankfurt, DE"; nil when unknown.
-    let exitPlace: String?
-    let server: String?
-    /// Whether Check Sites and Switch Server apply right now.
-    let canCheck: Bool
-    let canSwitch: Bool
 }
 
 /// The menu bar icon and its menu. The launcher owns the state; this asks for it each time the menu opens or the state changes.
@@ -115,6 +109,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return image
     }
 
+    /// Marks the items whose image is a state dot.
+    private static let dotTag = 1
+
     private static func dot(_ color: NSColor) -> NSImage {
         NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
             color.setFill()
@@ -140,6 +137,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let header = NSMenuItem(title: "SiteHop: " + state.summary, action: #selector(openWindow), keyEquivalent: "")
         header.target = self
         header.image = StatusMenu.dot(state.color)
+        header.tag = StatusMenu.dotTag
         menu.addItem(header)
         menu.addItem(.separator())
 
@@ -169,51 +167,29 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             line.target = self
             line.representedObject = profile.name
             line.image = StatusMenu.dot(profile.health.color)
+            line.tag = StatusMenu.dotTag
             menu.addItem(line)
-            let details = [profile.exitPlace.map { "Exit \($0)" }, profile.server.map { "Server \($0)" }].compactMap { $0 }
-            if !details.isEmpty {
-                let detail = NSMenuItem(title: details.joined(separator: " · "), action: nil, keyEquivalent: "")
-                detail.indentationLevel = 1
-                detail.isEnabled = false
-                menu.addItem(detail)
-            }
         }
         menu.addItem(.separator())
 
-        let check = NSMenuItem(title: "Check Sites", action: #selector(checkDomains), keyEquivalent: "")
-        check.target = self
-        check.isEnabled = profiles.contains(where: \.canCheck)
-        menu.addItem(check)
-
-        let switchable = profiles.filter(\.canSwitch)
-        let switchItem = NSMenuItem(title: "Switch Server", action: nil, keyEquivalent: "")
-        if switchable.count == 1 {
-            switchItem.title = "Switch Server (\(switchable[0].name))"
-            switchItem.action = #selector(switchServer(_:))
-            switchItem.target = self
-            switchItem.representedObject = switchable[0].name
-        } else if switchable.count > 1 {
-            let submenu = NSMenu()
-            for profile in switchable {
-                let entry = NSMenuItem(title: profile.name, action: #selector(switchServer(_:)), keyEquivalent: "")
-                entry.target = self
-                entry.representedObject = profile.name
-                submenu.addItem(entry)
-            }
-            switchItem.submenu = submenu
-        }
-        switchItem.isEnabled = !switchable.isEmpty
-        menu.addItem(switchItem)
-
-        let launch = NSMenuItem(title: launcher.statusLaunchTitle, action: #selector(launchBrowser), keyEquivalent: "")
-        launch.target = self
-        launch.isEnabled = launcher.statusLaunchEnabled
-        menu.addItem(launch)
+        // The browser is the one action taken from here every day; checking sites and switching servers are in the window.
         if !launcher.hasBrowser {
-            let none = NSMenuItem(title: "No supported browser installed", action: nil, keyEquivalent: "")
-            none.indentationLevel = 1
-            none.isEnabled = false
-            menu.addItem(none)
+            let launch = NSMenuItem(title: "Open Browser", action: nil, keyEquivalent: "")
+            launch.isEnabled = false
+            menu.addItem(launch)
+            addNote("No supported browser installed", to: menu)
+        } else if let current = launcher.statusBrowserCurrent {
+            // Nothing to do: say so rather than offer a relaunch nobody needs.
+            let done = NSMenuItem(title: "\(current) uses the VPNs", action: nil, keyEquivalent: "")
+            done.state = .on
+            done.isEnabled = false
+            menu.addItem(done)
+        } else {
+            let launch = NSMenuItem(title: launcher.statusLaunchTitle, action: #selector(launchBrowser), keyEquivalent: "")
+            launch.target = self
+            launch.isEnabled = launcher.statusLaunchEnabled
+            menu.addItem(launch)
+            if let why = launcher.statusLaunchNote { addNote(why, to: menu) }
         }
         menu.addItem(.separator())
 
@@ -225,56 +201,45 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         settings.target = self
         menu.addItem(settings)
 
-        let login = NSMenuItem(title: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
-        login.target = self
-        login.state = LoginItem.state
-        if login.state == .mixed { login.title = "Open at Login (approve in System Settings)" }
-        menu.addItem(login)
-        menu.addItem(.separator())
-
+        // Open at Login, automatic update checks and the version are in Settings → General.
         let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         update.target = self
         update.isEnabled = launcher.menuActionsEnabled
         menu.addItem(update)
-        let automatic = NSMenuItem(title: "Check Automatically", action: #selector(toggleAutomaticUpdates), keyEquivalent: "")
-        automatic.target = self
-        automatic.isEnabled = launcher.menuActionsEnabled
-        automatic.state = Updates.shared.automatic ? .on : .off
-        menu.addItem(automatic)
-        let about = NSMenuItem(title: "About SiteHop", action: #selector(showAbout), keyEquivalent: "")
-        about.target = self
-        menu.addItem(about)
+        menu.addItem(.separator())
+
         // Terminating goes through the launcher's quit handling, which asks about a browser it started.
         let quit = NSMenuItem(title: "Quit SiteHop", action: #selector(quitApp), keyEquivalent: "")
         quit.target = self
         quit.isEnabled = launcher.menuActionsEnabled
         menu.addItem(quit)
+
+        // From macOS 27, AppKit picks which menu images show: it hides the state dots and gives some items its own symbol,
+        // such as a gear for Settings…. The dots carry the state, so they always show; nothing else shows an image.
+        // Set by name, because the release builds use an SDK that predates the property: 1 is visible, 2 hidden.
+        for item in menu.items where item.responds(to: NSSelectorFromString("setPreferredImageVisibility:")) {
+            item.setValue(item.tag == StatusMenu.dotTag ? 1 : 2, forKey: "preferredImageVisibility")
+        }
     }
 
-    @objc private func checkDomains() { launcher.checkAllDomains() }
-
-    @objc private func switchServer(_ sender: NSMenuItem) {
-        if let name = sender.representedObject as? String { launcher.switchServerNow(name) }
+    /// A greyed-out, indented line under an item that says why.
+    private func addNote(_ text: String, to menu: NSMenu) {
+        let note = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        note.indentationLevel = 1
+        note.isEnabled = false
+        menu.addItem(note)
     }
 
     @objc private func checkForUpdates() { Updates.shared.checkAndTell() }
     @objc private func downloadUpdate() { Updates.shared.download() }
-    @objc private func toggleAutomaticUpdates() { Updates.shared.automatic.toggle() }
 
     @objc private func launchBrowser() { launcher.launchFromMenu() }
     @objc private func openWindow() { launcher.showWindow() }
     @objc private func openVPN(_ sender: NSMenuItem) { (sender.representedObject as? String).map(launcher.showVPN) }
     @objc private func openSettings() { launcher.showSettings() }
 
-    @objc private func showAbout() {
-        NSApp.activate(ignoringOtherApps: true)
-        NSApp.orderFrontStandardAboutPanel(nil)
-    }
-
     @objc private func quitApp() {
         NSApp.activate(ignoringOtherApps: true)
         NSApp.terminate(nil)
     }
-
-    @objc private func toggleOpenAtLogin() { LoginItem.toggle() }
 }
