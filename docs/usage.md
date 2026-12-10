@@ -15,7 +15,7 @@ In SiteHop, the thing you add is a **VPN**: one OpenVPN profile from your provid
 | Red | A site doesn't open, or a VPN couldn't connect. |
 | Grey | Nothing runs: no VPN has sites, or none is connected. |
 
-**The menu** starts with that state and a line per VPN with its dot and state. Click one of these lines to open the window on it. Then it offers:
+**The menu** starts with a line per VPN with its dot and state, such as "Work: every site works". Click one of these lines to open the window on it. Hold the pointer over the icon for the state of all VPNs in words. Then the menu offers:
 
 - **Open *browser*** / **Relaunch *browser*** does what the window's button does, and is available under the same conditions (and not while SiteHop is quitting or asking about the browser). Under **Relaunch**, a grey line says why: so the sites go through the VPNs. If it fails, the window opens with the message. When the browser already runs with SiteHop's current rules, the menu shows a greyed-out, ticked "*Browser* uses the VPNs" instead. With no supported browser installed it shows a greyed-out **Open Browser**, with "No supported browser installed" under it.
 - **Open SiteHop…** brings the window to the front.
