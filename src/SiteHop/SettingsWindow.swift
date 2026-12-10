@@ -1,7 +1,7 @@
 import AppKit
 import ServiceManagement
 
-/// Posted when a choice that Settings shows changes elsewhere, such as Open at Login in the menu bar menu.
+/// Posted when a choice that Settings shows changes elsewhere, such as automatic update checks turned on from the question about them.
 let settingsChangedNotification = Notification.Name("SiteHopSettingsChanged")
 
 /// SiteHop as a login item, through the system's login items, so it also shows in System Settings → General → Login Items.

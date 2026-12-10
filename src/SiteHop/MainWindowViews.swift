@@ -68,6 +68,9 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     var onRemove: ((String) -> Void)?
     var onRename: ((String) -> Void)?
     var onShowServers: ((String) -> Void)?
+    var onSwitchServer: ((String) -> Void)?
+    /// Whether Switch Server applies to a VPN right now: it is connected, idle, and has another ticked server.
+    var canSwitchServer: ((String) -> Bool)?
 
     override init() {
         super.init()
@@ -85,6 +88,8 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             self.onRemove?(self.items[row].name)
         }
         let menu = NSMenu()
+        // Switch Server is greyed out when it doesn't apply, which AppKit's auto-enabling would undo.
+        menu.autoenablesItems = false
         menu.delegate = self
         table.menu = menu
         let scroll = NSScrollView()
@@ -180,7 +185,7 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         onSelect?(items[table.selectedRow].name)
     }
 
-    /// Right-click: Rename, Show Servers and Remove VPN… for the clicked VPN.
+    /// Right-click: Rename…, Show Servers, Switch Server and Remove VPN… for the clicked VPN.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard items.indices.contains(table.clickedRow), enabled else { return }
@@ -191,6 +196,11 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
             item.representedObject = name
             menu.addItem(item)
         }
+        let switchServer = NSMenuItem(title: "Switch Server", action: #selector(switchClicked(_:)), keyEquivalent: "")
+        switchServer.target = self
+        switchServer.representedObject = name
+        switchServer.isEnabled = canSwitchServer?(name) ?? false
+        menu.addItem(switchServer)
         menu.addItem(.separator())
         let remove = NSMenuItem(title: "Remove VPN…", action: #selector(removeClicked(_:)), keyEquivalent: "")
         remove.target = self
@@ -200,6 +210,7 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
 
     @objc private func renameClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onRename?($0) } }
     @objc private func serversClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onShowServers?($0) } }
+    @objc private func switchClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onSwitchServer?($0) } }
     @objc private func removeClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onRemove?($0) } }
 }
 
