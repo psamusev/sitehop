@@ -71,11 +71,11 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 codesign --verify --strict bin/SiteHop.app
 ```
 
-`build.sh` compiles every file in [src/SiteHop/](../src/SiteHop/) for `arm64` with a macOS 13 deployment target, adds [src/Info.plist](../src/Info.plist), the icon and [gluetun/compose.yaml](../gluetun/compose.yaml), signs the bundle ad hoc, and copies it to `bin/SiteHop.app`. Quit a running SiteHop and open it again after a build to use the new version.
+`build.sh` compiles every file in [src/SiteHop/](../src/SiteHop/) for `arm64`, or the `ARCH` you give, with a macOS 13 deployment target, adds [src/Info.plist](../src/Info.plist), the icon and [gluetun/compose.yaml](../gluetun/compose.yaml), signs the bundle ad hoc, and copies it to `bin/SiteHop.app`. Quit a running SiteHop and open it again after a build to use the new version.
 
 `DEBUG=1 ./build.sh` builds without optimization and writes the debug symbols to `bin/SiteHop.app.dSYM`, where the debugger finds them.
 
-For an Intel Mac, `UNIVERSAL=1 ./build.sh` adds an `x86_64` slice. It has only been run under Rosetta, not on an Intel Mac.
+`ARCH=x86_64 ./build.sh` builds the app for Intel Macs instead; `npm run test:intel` runs the tests on it through Rosetta. Releases publish both.
 
 ## Command-line tools
 
@@ -113,7 +113,7 @@ npm test
 
 ## Continuous integration
 
-[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on a macOS 15 Apple silicon runner: it sets up Node.js 24, runs `./build.sh` and then `npm test`. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
+[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on a macOS 15 Apple silicon runner: it sets up Node.js 24, builds and tests the Apple silicon app, then builds the Intel app and runs the tests on it through Rosetta. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
 
 ## VS Code
 
@@ -121,7 +121,7 @@ Open the project folder in VS Code and install the recommended extensions when a
 
 | Action | How |
 | --- | --- |
-| Build | **⇧⌘B** runs the **Build** task (`./build.sh`). **Build (debug)** and **Build (universal)** are under **Tasks: Run Build Task**. Compiler errors appear in the Problems panel |
+| Build | **⇧⌘B** runs the **Build** task (`./build.sh`). **Build (debug)** and **Build (Intel)** are under **Tasks: Run Build Task**. Compiler errors appear in the Problems panel |
 | Test | **Tasks: Run Test Task** builds, then runs `npm test` |
 | Run | The **Open SiteHop** task builds, quits a running SiteHop (which stops its tunnels), and opens the new build |
 | Debug the window | **Run and Debug** → **Debug SiteHop window** (F5) makes a debug build and starts the app under the debugger, so breakpoints in any file work |

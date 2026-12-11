@@ -15,14 +15,14 @@ It runs in the menu bar and works in Chromium-based browsers (Chrome, Edge, Brav
 
 You need:
 
-- macOS 13 or later on a Mac with Apple silicon;
+- macOS 13 or later, on a Mac with Apple silicon or Intel;
 - a Docker engine with `docker compose`, running: Docker Desktop, OrbStack, Colima or similar;
 - a Chromium-based browser: Chrome, Edge, Brave, Vivaldi or another;
 - an OpenVPN profile from your VPN provider (`.ovpn` or `.zip`), with its username and password if it uses them.
 
 [Requirements](docs/requirements.md) has the full list and how to check each item.
 
-1. Download the SiteHop `.zip` from the [latest release](https://github.com/psamusev/sitehop/releases/latest), unzip it, and move **SiteHop** to your Applications folder.
+1. Download the zip for your Mac from the [latest release](https://github.com/psamusev/sitehop/releases/latest), `apple-silicon` or `intel` (**Apple menu → About This Mac** shows which you have), unzip it, and move **SiteHop** to your Applications folder.
 2. Open SiteHop. The first time, macOS stops it from opening: go to **System Settings → Privacy & Security**, click **Open Anyway** next to the SiteHop message, and confirm. Later opens work normally.
 3. Click **Add VPN…** and choose your provider's `.ovpn` or `.zip`, then enter the username and password if the provider uses them.
 4. Add the sites that should use this VPN: type a domain or paste a link and press **Return**. SiteHop connects the VPN and shows ✓ next to each site that opens through it.

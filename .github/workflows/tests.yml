@@ -26,7 +26,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Build
+      - name: Build for Apple silicon
         run: ./build.sh
       - name: Test
         run: npm test
+      - name: Build for Intel
+        run: ARCH=x86_64 ./build.sh
+      - name: Test the Intel build through Rosetta
+        run: npm run test:intel
