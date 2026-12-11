@@ -23,11 +23,11 @@
       "problemMatcher": "$swiftc"
     },
     {
-      "label": "Build (universal)",
-      "detail": "UNIVERSAL=1 ./build.sh: adds an Intel slice for Intel Macs",
+      "label": "Build (Intel)",
+      "detail": "ARCH=x86_64 ./build.sh: the app for Intel Macs",
       "type": "shell",
       "command": "./build.sh",
-      "options": { "env": { "UNIVERSAL": "1" } },
+      "options": { "env": { "ARCH": "x86_64" } },
       "group": "build",
       "problemMatcher": "$swiftc"
     },

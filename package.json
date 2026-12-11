@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test 'tests/e2e/*.test.js'"
+    "test": "node --test 'tests/e2e/*.test.js'",
+    "test:intel": "tests/run-intel.sh"
   }
 }

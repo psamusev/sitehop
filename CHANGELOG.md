@@ -10,6 +10,7 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 
 - The first release of SiteHop, a menu bar app that sends the sites you list through another country's VPN and leaves everything else, other apps included, on your normal connection.
 - Several VPNs at once, each with its own list of sites. Add your provider's OpenVPN file (`.ovpn` or `.zip`); each VPN runs in its own [Gluetun](https://github.com/qdm12/gluetun) container on any Docker engine.
+- Runs on Macs with Apple silicon or Intel, with a separate download for each.
 - Works in Chromium-based browsers (Chrome, Edge, Brave, Vivaldi, Opera, Arc and others), with your usual browser profile or a separate one, and changes no system or browser settings.
 - Checks that each site opens through its VPN, switches to another server when one stops working, and checks again every 10 minutes.
 - A small window for VPNs and sites, a Settings window, Open at Login, and opt-in checks for updates.

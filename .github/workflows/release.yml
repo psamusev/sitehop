@@ -90,12 +90,12 @@ jobs:
           node .github/scripts/release.mjs changelog CHANGELOG.md "$VERSION" "$(date -u +%Y-%m-%d)"
           git diff --stat
 
-      # Build and test before anything is committed, so a failure pushes nothing. Same build as the publish job, not UNIVERSAL=1.
-      - name: Build
-        run: ./build.sh
+      # Build and test both apps before anything is committed, so a failure pushes nothing. Same builds as the publish job.
+      - name: Build and test for Intel
+        run: ARCH=x86_64 ./build.sh && npm run test:intel
 
-      - name: Test
-        run: npm test
+      - name: Build and test for Apple silicon
+        run: ./build.sh && npm test
 
       - name: Commit, tag and push
         env:
@@ -142,40 +142,39 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      # Not UNIVERSAL=1: releases are arm64 builds, as docs/requirements.md says. The Intel slice only runs
-      # through Rosetta on Apple silicon, which macOS 28 drops, and it has never run on an Intel Mac.
-      - name: Build
-        run: ./build.sh
-
-      - name: Test
-        run: npm test
-
-      - name: Zip
+      # One app per kind of Mac. ditto, not zip, keeps the signature and extended attributes.
+      - name: Build, test and zip for Apple silicon
         run: |
-          # ditto, not zip, keeps the signature and extended attributes.
-          ditto -c -k --keepParent bin/SiteHop.app "SiteHop-$VERSION.zip"
-          shasum -a 256 "SiteHop-$VERSION.zip" | tee checksum.txt
+          ./build.sh && npm test
+          ditto -c -k --keepParent bin/SiteHop.app "SiteHop-$VERSION-apple-silicon.zip"
+
+      - name: Build, test and zip for Intel
+        run: |
+          ARCH=x86_64 ./build.sh && npm run test:intel
+          ditto -c -k --keepParent bin/SiteHop.app "SiteHop-$VERSION-intel.zip"
+
+      - name: Checksums
+        run: shasum -a 256 "SiteHop-$VERSION-apple-silicon.zip" "SiteHop-$VERSION-intel.zip" | tee checksums.txt
 
       - name: Write release notes
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          checksum=$(awk '{print $1}' checksum.txt)
           requirements="https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/requirements.md"
           {
             echo "## Install"
             echo
-            echo "Unzip \`SiteHop-$VERSION.zip\` and move **SiteHop** to your Applications folder. It needs macOS 13 or later on Apple silicon and a Docker engine; see [Requirements]($requirements)."
+            echo "Download the zip for your Mac: \`SiteHop-$VERSION-apple-silicon.zip\` for Apple silicon (M1 and later), \`SiteHop-$VERSION-intel.zip\` for an Intel Mac. **Apple menu → About This Mac** shows which you have. Unzip it and move **SiteHop** to your Applications folder. It needs macOS 13 or later and a Docker engine; see [Requirements]($requirements)."
             echo
-            echo "This build is signed ad hoc, not with an Apple Developer ID, so macOS blocks the first open. Open **System Settings → Privacy & Security** and click **Open Anyway** next to the SiteHop message. [Requirements]($requirements) has the details."
+            echo "The first time, macOS stops SiteHop from opening: go to **System Settings → Privacy & Security**, click **Open Anyway** next to the SiteHop message, and confirm. Later opens work normally."
             echo
             echo "## SHA-256"
             echo
             echo "\`\`\`"
-            echo "$checksum  SiteHop-$VERSION.zip"
+            cat checksums.txt
             echo "\`\`\`"
             echo
-            echo "Check it with \`shasum -a 256 SiteHop-$VERSION.zip\`."
+            echo "Check yours with \`shasum -a 256\` and the zip's name."
             # The matching CHANGELOG.md section, if there is one.
             changes=$(awk -v v="$VERSION" '
               /^## \[/ { if (found) exit; found = index($0, "## [" v "]") == 1; next }
@@ -197,10 +196,10 @@ jobs:
         run: |
           # Safe to re-run: a failed attempt may have left a release or draft behind.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" "SiteHop-$VERSION.zip" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "SiteHop-$VERSION-apple-silicon.zip" "SiteHop-$VERSION-intel.zip" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "SiteHop $VERSION" --notes-file notes.md --draft=false
           else
-            gh release create "$TAG" "SiteHop-$VERSION.zip" \
+            gh release create "$TAG" "SiteHop-$VERSION-apple-silicon.zip" "SiteHop-$VERSION-intel.zip" \
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
               --title "SiteHop $VERSION" \
