@@ -7,7 +7,7 @@ Some websites only work from certain countries. The usual fix, switching your wh
 - **Per site, not per Mac.** Sites such as `example.com`, with their subdomains, go through the VPN you choose; every other site and every other app keep your normal connection and your existing VPN.
 - **Several VPNs at once.** Each VPN has its own list of sites, so some sites can leave through Germany and others through Japan at the same time.
 - **Simple setup.** Add the `.ovpn` or `.zip` file your VPN provider gives you, type the sites, and open your browser. No system settings, browser extensions or proxy configuration to touch.
-- **Keeps itself working.** SiteHop checks that each site opens through its VPN, switches to another server when one stops working, and checks again every 10 minutes.
+- **Keeps itself working.** SiteHop checks that each site opens through its VPN, switches to another server when one stops working, and checks again every 10 minutes and whenever the network changes.
 
 It runs in the menu bar and works in Chromium-based browsers (Chrome, Edge, Brave, Opera and others), in your usual browser profile or a separate one. Each VPN runs in its own [Gluetun](https://github.com/qdm12/gluetun) container, so it needs a Docker engine.
 
