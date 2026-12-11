@@ -4,7 +4,7 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-The first public release will be 1.0.0. Until then, this section lists what it contains.
+## [1.0.0] - 2026-12-11
 
 ### Added
 
@@ -16,4 +16,5 @@ The first public release will be 1.0.0. Until then, this section lists what it c
 - A small window for VPNs and sites, a Settings window, Open at Login, and opt-in checks for updates.
 - Command-line tools for scripting and diagnosing tunnels.
 
-[Unreleased]: https://github.com/psamusev/sitehop/commits/main
+[Unreleased]: https://github.com/psamusev/sitehop/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/psamusev/sitehop/releases/tag/v1.0.0
