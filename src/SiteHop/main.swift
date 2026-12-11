@@ -342,6 +342,17 @@ case "--stop-backend":
     } catch { fail(error) }
 
 default:
+    // One SiteHop at a time: a second copy, such as one left in Downloads, would run the same VPNs and browser.
+    // Opening the copy that already runs brings its window forward instead.
+    if let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+        .first(where: { $0 != NSRunningApplication.current && !$0.isTerminated }) {
+        if let url = running.bundleURL {
+            let opened = DispatchSemaphore(value: 0)
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in opened.signal() }
+            _ = opened.wait(timeout: .now() + 5)
+        }
+        exit(0)
+    }
     let app = NSApplication.shared
     let launcher = Launcher()
     // A menu bar app: no Dock icon (LSUIElement in Info.plist says the same).

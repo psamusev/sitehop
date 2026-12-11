@@ -61,7 +61,7 @@ With no supported browser installed, a note says so in place of the button. [Req
 
 SiteHop lives in the menu bar. Its icon is green when every VPN works, orange while something is connecting or being checked, red when a site doesn't open or a VPN couldn't connect, and grey when nothing runs. The menu shows each VPN's state (click one to open it in the window), the same browser button as the window, **Open SiteHop…**, **Settings…**, **Check for Updates…** and **Quit SiteHop**.
 
-The window opens the first time you start SiteHop. After that SiteHop starts in the menu bar with its VPNs connected, and closing the window leaves it running there.
+The window opens the first time you start SiteHop. After that SiteHop starts in the menu bar with its VPNs connected, and closing the window leaves it running there. Only one SiteHop runs at a time: opening another copy, such as one left in Downloads, brings the running one's window forward instead.
 
 ## Quitting
 
