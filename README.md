@@ -43,16 +43,19 @@ npm test                         # end-to-end tests (Node.js 24+); no Docker or 
 
 ## Documentation
 
-| Page | What it covers |
-| --- | --- |
-| [Requirements](docs/requirements.md) | Everything SiteHop needs to run, and how to check it |
-| [Using SiteHop](docs/usage.md) | The menu bar, the window and Settings step by step, updates, privacy and uninstalling |
-| [How SiteHop works](docs/how-it-works.md) | Routing rules, from OpenVPN profile to tunnel, server lists, data on your Mac |
-| [Command-line tools](docs/command-line.md) | Scripting and diagnosing tunnels without the window |
-| [Troubleshooting](docs/troubleshooting.md) | Sites that don't load, slow exits, comparing routes by hand |
-| [Development](docs/development.md) | Tools, project layout, build options, tests, editor and debugger setup |
-| [Roadmap](docs/roadmap.md) | What the first public release needs, planned work after it, and what is out of scope |
-| [Changelog](CHANGELOG.md) | What changed in each release |
+For users:
+
+- [Requirements](docs/requirements.md): what SiteHop needs, and how to check it
+- [Using SiteHop](docs/usage.md): VPNs, sites, the browser, Settings, uninstalling
+- [Troubleshooting](docs/troubleshooting.md): sites that don't open, VPNs that don't connect
+- [Changelog](CHANGELOG.md): what changed in each release
+
+For contributors:
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change
+- [Development](docs/development.md): building, testing, the command-line tools
+- [How SiteHop works](docs/how-it-works.md): routing, tunnels, servers, stored data
+- [Roadmap](docs/roadmap.md): planned work and what is out of scope
 
 ## License
 

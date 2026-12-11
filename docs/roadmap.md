@@ -1,19 +1,8 @@
 # SiteHop roadmap
 
-The plan for SiteHop. The [README](../README.md) describes what the app does today. The work itself is tracked in [GitHub issues](https://github.com/psamusev/sitehop/issues), where each issue has the details; this page gives the overview and the decisions behind it.
+Where SiteHop is going, and what it won't do. Each item is a [GitHub issue](https://github.com/psamusev/sitehop/issues) with the details.
 
-## First public release (1.0.0)
-
-Version 1.0.0 is the first public release: the repository becomes public and the first build appears on GitHub Releases at the same time. It doesn't wait for Apple Developer ID signing, so the first open needs the **Open Anyway** step that [Requirements](requirements.md) describes; signing and notarization can come in any later release. The features are done and listed under **Unreleased** in the [changelog](../CHANGELOG.md). What is left is in the [1.0.0 milestone](https://github.com/psamusev/sitehop/milestone/1):
-
-| Issue | What |
-| --- | --- |
-| [#13](https://github.com/psamusev/sitehop/issues/13) Walk through the documentation | Read every page as a new user and a new contributor: correct, concise, easy to navigate, relevant to its reader |
-| [#6](https://github.com/psamusev/sitehop/issues/6) Test the app by hand | Go through the whole app on a clean Mac account, other browsers and other Docker engines |
-| [#1](https://github.com/psamusev/sitehop/issues/1) Prepare the repository to go public | No secrets in the history, author emails, licence, README, repository settings, contributor files |
-| [#7](https://github.com/psamusev/sitehop/issues/7) Release version 1.0.0 | The last step: run the **Release** workflow for 1.0.0 |
-
-## After the first release
+## Planned
 
 | Issue | What |
 | --- | --- |
