@@ -45,6 +45,8 @@ SiteHop checks the sites when a VPN connects, when you add one, and every 10 min
 
 When your Mac loses its network, each VPN says **Offline** and the checks wait, so a missing network isn't taken for a failing site or server. When the network comes back, when you join another network, and when the Mac wakes from sleep, each VPN reconnects and checks its sites again.
 
+If Docker stops while your VPNs run, for example when you quit Docker Desktop, each VPN says **Docker isn’t running** and nothing switches servers. SiteHop doesn't start Docker again by itself: when you start it, the VPNs reconnect, and **Try Again** starts it for you.
+
 **Show Details** opens the technical log: the server, each site's result and each step of a server switch. **Copy** copies it for a bug report.
 
 ## Open the browser
