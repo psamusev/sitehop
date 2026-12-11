@@ -52,7 +52,7 @@ case "--list-profiles":
         let domains = settings.domains.isEmpty ? "off, no domains" : "\(settings.domains.count) domain\(settings.domains.count == 1 ? "" : "s")"
         print("\(name == selected ? "*" : " ") \(name)  port \(settings.port)  \(domains)")
         let pending = Pool.uncheckedDomains(name, settings.domains)
-        if !pending.isEmpty { print("    not checked yet: \(listDomains(pending)). Run --check-domains \(name), or choose Check Sites (⌘R) in the window.") }
+        if !pending.isEmpty { print("    not checked yet: \(listDomains(pending)). Run --check-domains \(name), or right-click the VPN in the window and choose Check Sites.") }
     }
     for overlap in overlaps(Settings.all()) {
         print("warning: \(overlap.domain) is in \(overlap.profiles.joined(separator: ", ")); \(overlap.profiles[0]) carries it")
@@ -74,7 +74,7 @@ case "--set-domains":
         let change = DomainChange(from: before, to: settings.domains)
         if let summary = change.summary {
             print("\(summary).")
-            if !change.added.isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or choose Check Sites (⌘R) in the window.") }
+            if !change.added.isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or right-click the VPN in the window and choose Check Sites.") }
             print("A browser started from SiteHop keeps its old rules until you relaunch it from SiteHop.")
         }
     } catch { fail(error) }

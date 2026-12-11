@@ -46,7 +46,7 @@ final class ProfileRun {
     var isActive: Bool { !settings.domains.isEmpty }
 }
 
-final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class Launcher: NSObject, NSApplicationDelegate {
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 540),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
@@ -473,10 +473,6 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let settings = appMenuItem.submenu?.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings?.target = self
         appMenuItem.submenu?.addItem(.separator())
-        appMenuItem.submenu?.addItem(withTitle: "Add VPN…", action: #selector(chooseProfileFile), keyEquivalent: "o")
-        appMenuItem.submenu?.addItem(withTitle: "Remove VPN…", action: #selector(removeSelectedVPN), keyEquivalent: "")
-        appMenuItem.submenu?.addItem(withTitle: "Check Sites", action: #selector(checkSelectedSites), keyEquivalent: "r")
-        appMenuItem.submenu?.addItem(.separator())
         appMenuItem.submenu?.addItem(withTitle: "Hide SiteHop", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenuItem.submenu?.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers?.keyEquivalentModifierMask = [.command, .option]
@@ -888,18 +884,6 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         showWindow()
     }
 
-    func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        switch item.action {
-        case #selector(removeSelectedVPN): return selectedName != nil && !busy
-        case #selector(checkSelectedSites): return selectedName.map(canCheckSites) ?? false
-        default: return true
-        }
-    }
-
-    @objc private func removeSelectedVPN() {
-        if let name = selectedName { removeVPN(name) }
-    }
-
     /// Asks, then stops the VPN's tunnel, removes its tunnel project and its folder, and refreshes the window.
     private func removeVPN(_ name: String) {
         guard !busy, canChange(name) else { return }
@@ -1131,7 +1115,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             && dockerMissing == nil
     }
 
-    /// Check Again in the header, Check Sites (⌘R) in the SiteHop menu: every site of the selected VPN.
+    /// Check Again in the header: every site of the selected VPN.
     @objc private func checkSelectedSites() {
         if let name = selectedName { checkSites(name) }
     }
@@ -1377,7 +1361,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// Check Again shows only while a site fails, as the one thing to do about it; when every site works there is
-    /// nothing to act on, and Check Sites (⌘R or right-click) is there for a site that fails only in the browser.
+    /// nothing to act on, and Check Sites (right-click the VPN) is there for a site that fails only in the browser.
     private func updateCheckButton() {
         guard let run = selectedRun, run.isActive, run.tunnel.isReady, run.failedCount > 0, !run.checking, !run.serverTesting,
               dockerMissing == nil else {
@@ -1607,7 +1591,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let openVerb = mode == .usual && !browser.runningUsual().isEmpty ? "Relaunch" : "Open"
         if ours, !sameChoice, let old = observedBrowser {
             launch.title = "\(openVerb) \(browser.name)"
-            reason = "You chose \(browser.name) in Settings. Opening it quits the \(old.name) that has SiteHop’s rules."
+            reason = observedMode == .usual && !(mode == .usual && old == browser)
+                ? "You changed the browser in Settings. Opening it relaunches your usual \(old.name) without SiteHop’s rules first."
+                : "You changed the browser in Settings. Opening it quits the \(old.name) that has SiteHop’s rules."
         } else if ours, launchedRoutes != nil, pacServer != nil, rulesLate, !rulesFetched {
             launch.title = "Relaunch \(browser.name)"
         } else if ours, !hasRules {
@@ -1721,13 +1707,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                    !toQuit.contains(where: { $0.processIdentifier == observed.processIdentifier }) {
                     toQuit.append(observed)
                 }
-                guard !toQuit.isEmpty else {
-                    self.openBrowser(browser, at: app, mode: mode, script: script)
-                    return
-                }
-                self.status.stringValue = "Quitting \(browser.name)…"
+                // A usual profile with SiteHop's rules that this launch doesn't replace (Settings now names the separate
+                // profile or another browser) comes back without the rules, with its tabs, as when SiteHop quits.
+                let leftUsual: Browser? = self.observedApp?.isTerminated == false && self.observedMode == .usual
+                    && !(mode == .usual && self.observedBrowser == browser) ? self.observedBrowser : nil
+                let open = { self.openBrowser(browser, at: app, mode: mode, script: script) }
+                guard !toQuit.isEmpty else { open(); return }
+                self.status.stringValue = "Quitting \(leftUsual?.name ?? browser.name)…"
                 self.quit(toQuit) {
-                    self.openBrowser(browser, at: app, mode: mode, script: script)
+                    guard let leftUsual else { open(); return }
+                    self.status.stringValue = "Relaunching \(leftUsual.name) without SiteHop’s rules…"
+                    self.reopenWithoutRules(leftUsual, then: open)
                 }
             }
         } catch {

@@ -8,13 +8,13 @@ In SiteHop you add a **VPN**: one OpenVPN profile from your VPN provider, with i
 
 ## Add a VPN
 
-Click **Add VPN…** (or **+** under the list of VPNs, or **⌘O**) and choose the OpenVPN file from your provider: an `.ovpn` file or a `.zip`. Providers usually offer it under manual setup, router setup or OpenVPN. Enter the username and password if the provider uses them; they are often different from your account's login.
+Click **Add VPN…** (or **+** under the list of VPNs) and choose the OpenVPN file from your provider: an `.ovpn` file or a `.zip`. Providers usually offer it under manual setup, router setup or OpenVPN. Enter the username and password if the provider uses them; they are often different from your account's login.
 
 Right-click a VPN for:
 
 - **Rename…**: the sites, credentials and servers stay.
 - **Show Servers**: its servers in [Settings → Advanced](#settings).
-- **Check Sites** (**⌘R**): checks every site now.
+- **Check Sites**: checks every site now.
 - **Switch Server**: moves to another server that opens every site, for when one works but is slow.
 - **Remove VPN…**: disconnects it and deletes it with its credentials, sites and servers. **−** under the list does the same.
 
@@ -79,7 +79,7 @@ Open Settings with **⌘,** or **Settings…** in the menu. Changes take effect 
   - **Your usual profile:** your own tabs, logins and extensions, with the rules added. Turn off any other extension that controls the browser's proxy settings.
   - **A separate SiteHop profile:** a second copy of the browser next to your usual one, with its own logins and no extensions. Sign in to the sites there once and the logins are kept.
 
-  A change applies the next time SiteHop opens the browser.
+  A change applies the next time SiteHop opens the browser. If your usual profile has SiteHop’s rules then, it relaunches without them first, with its tabs.
 - **Advanced:** each VPN's servers. Only ticked servers are used. **Test All Servers** checks every server with the VPN's sites and ticks those where every site opens. You rarely need this.
 
 ## Updates
