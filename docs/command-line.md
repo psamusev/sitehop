@@ -1,8 +1,8 @@
 # Command-line tools
 
-The app's executable doubles as a command-line tool for scripting, testing and diagnosing tunnels.
+The app's executable doubles as a command-line tool for scripting, testing and diagnosing tunnels. The commands say *profile* for a VPN and *domain* for a site.
 
-Run from the project directory. They share the window's code and data, and wait for each other and for the window through the tunnel locks:
+The examples run a build from the project directory; for an installed copy, use `/Applications/SiteHop.app/Contents/MacOS/SiteHop`. The commands share the window's code and data, and wait for each other and for the window through the tunnel locks:
 
 ```sh
 exe='bin/SiteHop.app/Contents/MacOS/SiteHop'

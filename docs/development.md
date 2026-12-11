@@ -44,7 +44,10 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | Source file | Contents |
 | --- | --- |
 | [main.swift](../src/SiteHop/main.swift) | Command-line tools, and the app start when there are no arguments |
-| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, browser launch |
+| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window and the app's menus: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, browser launch, quitting |
+| [StatusMenu.swift](../src/SiteHop/StatusMenu.swift) | The menu bar icon and its menu |
+| [Updates.swift](../src/SiteHop/Updates.swift) | Check for Updates and the automatic checks |
+| [QuitReason.swift](../src/SiteHop/QuitReason.swift) | Telling the user's quit from logout, restart and shutdown, and what each does |
 | [MainWindowViews.swift](../src/SiteHop/MainWindowViews.swift) | The window's sidebar of VPNs and its site rows |
 | [SettingsWindow.swift](../src/SiteHop/SettingsWindow.swift) | The Settings window (General, Browser, Advanced) and the login item |
 | [ServersPane.swift](../src/SiteHop/ServersPane.swift) | A profile's server list in Settings → Advanced, and the import sheet's zip choice |
@@ -89,6 +92,14 @@ npm test
 | [tests/e2e/server-pool.test.js](../tests/e2e/server-pool.test.js) | Server lists, `profile.conf`, ticks, unlisted servers, unresolvable hosts |
 | [tests/e2e/profiles.test.js](../tests/e2e/profiles.test.js) | Several profiles: ports, domain lists, overlap warning, longest-match PAC, replacing keeps settings |
 | [tests/e2e/delete-profile.test.js](../tests/e2e/delete-profile.test.js) | Deleting a profile: folder, list, PAC, unknown names |
+| [tests/e2e/rename-profile.test.js](../tests/e2e/rename-profile.test.js) | Renaming a profile, and the site a typed domain or pasted link becomes |
+| [tests/e2e/domain-results.test.js](../tests/e2e/domain-results.test.js) | Results per domain and server, older `servers.json` files, the reminders after an edit |
+| [tests/e2e/storage.test.js](../tests/e2e/storage.test.js) | Format versions, permissions, defaults, damaged and newer files |
+| [tests/e2e/docker-check.test.js](../tests/e2e/docker-check.test.js) | Missing `docker`, missing or old Compose |
+| [tests/e2e/tunnel-cleanup.test.js](../tests/e2e/tunnel-cleanup.test.js) | Which leftover tunnels are removed, and image download failures |
+| [tests/e2e/overall-state.test.js](../tests/e2e/overall-state.test.js) | The menu bar icon's state |
+| [tests/e2e/quit-plan.test.js](../tests/e2e/quit-plan.test.js) | What quitting does for the user, logout, restart and shutdown |
+| [tests/e2e/updates.test.js](../tests/e2e/updates.test.js) | Version comparison and reading a GitHub release |
 | [tests/e2e/helpers.js](../tests/e2e/helpers.js) | Shared workspace, runner and PAC evaluation |
 
 The live checks in [Command-line tools](command-line.md) and [Troubleshooting](troubleshooting.md) do use Docker and the real tunnels.

@@ -1,12 +1,14 @@
 # Using SiteHop
 
-The window, step by step. The [README](../README.md#get-started) has the short version.
-
-SiteHop lives in the menu bar, like most VPN apps: an icon at the top right of the screen and no Dock icon. The window answers one question: which sites go through which VPN, and do they work? Choices you make once, such as the browser, are in [Settings](#settings). The window opens the first time you start SiteHop and whenever there is no VPN; after that SiteHop starts in the menu bar with its VPNs connected, and you open the window from the menu. While the window or Settings is open, SiteHop is also in the Dock and in **⌘-Tab**, and its menus (SiteHop, Edit, Window, Help) are at the top of the screen; closing the last of them takes it back to the menu bar only. **Help → SiteHop Help** opens this page.
+How to use SiteHop, from the menu bar to Settings, and how to remove it. The [README](../README.md#get-started) has the short version.
 
 In SiteHop, the thing you add is a **VPN**: one OpenVPN profile from your provider, with its own list of **sites**. ("Profile" in Settings means the browser profile.)
 
-**The menu bar icon** shows the state of all VPNs together:
+## The menu bar
+
+SiteHop lives in the menu bar, like most VPN apps: an icon at the top right of the screen and no Dock icon. The window opens the first time you start SiteHop and whenever there is no VPN; after that SiteHop starts in the menu bar with its VPNs connected, and you open the window from the menu. While the window or Settings is open, SiteHop is also in the Dock and in **⌘-Tab**, with its menus (SiteHop, Edit, Window, Help) at the top of the screen; **Help → SiteHop Help** opens this page.
+
+The icon shows the state of all VPNs together:
 
 | Colour | Meaning |
 | --- | --- |
@@ -15,21 +17,28 @@ In SiteHop, the thing you add is a **VPN**: one OpenVPN profile from your provid
 | Red | A site doesn't open, or a VPN couldn't connect. |
 | Grey | Nothing runs: no VPN has sites, or none is connected. |
 
-**The menu** starts with a line per VPN with its dot and state, such as "Work: every site works". Click one of these lines to open the window on it. Hold the pointer over the icon for the state of all VPNs in words. Then the menu offers:
+The menu starts with a line per VPN with its dot and state, such as "Work: every site works"; click one to open the window on that VPN. Hold the pointer over the icon for the state of all VPNs in words. Then:
 
-- **Open *browser*** / **Relaunch *browser*** does what the window's button does, and is available under the same conditions (and not while SiteHop is quitting or asking about the browser). Under **Relaunch**, a grey line says why: so the sites go through the VPNs. If it fails, the window opens with the message. When the browser already runs with SiteHop's current rules, the menu shows a greyed-out, ticked "*Browser* uses the VPNs" instead. With no supported browser installed it shows a greyed-out **Open Browser**, with "No supported browser installed" under it.
+- **Open *browser*** / **Relaunch *browser*** does what the [button at the bottom of the window](#the-window) does. Under **Relaunch**, a grey line says why. When the browser already runs with SiteHop's current rules, a greyed-out, ticked "*Browser* uses the VPNs" takes its place.
 - **Open SiteHop…** brings the window to the front.
-- **Settings…** opens [Settings](#settings), where Open at Login, automatic update checks and the version are.
-- **Check for Updates…** looks for a newer version now and always answers: that SiteHop is up to date, that a new version is available (with the first lines of its release notes and **Download…**), or why it couldn't check. It is also in the SiteHop menu at the top left while the window is in front. When a newer version is known, the menu starts with **SiteHop *X.Y.Z* is available**, the first lines of its notes and **Download…**.
+- **Settings…** opens [Settings](#settings).
+- **Check for Updates…** looks for a newer version now; see [Updates](#updates).
 - **Quit SiteHop** disconnects the VPNs and asks about the browser, as described in step 9.
 
-Checking sites and switching servers are about one VPN, so they are in the window, on the VPN's right-click menu.
+Actions on one VPN, such as checking its sites or switching its server, are in the window.
 
-Closing the window leaves SiteHop running in the menu bar; quit it from the menu (or **⌘Q** while the window is in front). While the window is in front, the usual shortcuts work: **Return** adds the site you typed, **Delete** removes the selected site, **⌘O** adds a VPN, **⌘R** checks the selected VPN's sites, **⌘,** opens Settings, **⌘W** closes the window and **⌘M** minimises it.
+## The window
+
+The window answers one question: which sites go through which VPN, and do they work? Choices you make once, such as the browser, are in [Settings](#settings). Closing the window leaves SiteHop running in the menu bar; quit it from the menu, or with **⌘Q** while the window is in front. The usual shortcuts work there: **Return** adds the site you typed, **Delete** removes the selected site, **⌘O** adds a VPN, **⌘R** checks the selected VPN's sites, **⌘,** opens Settings, **⌘W** closes the window and **⌘M** minimises it.
 
 1. Check the [requirements](requirements.md) and keep your usual network connection up.
 2. Open SiteHop: from your Applications folder when you downloaded a release (see [Get started](../README.md#get-started)), or `bin/SiteHop.app` when you [built it yourself](development.md#run-from-source). Click **Add VPN…** (or **⌘O**, or **+** under the list of VPNs) and choose your provider's OpenVPN file, an `.ovpn` or a provider's `.zip`. Enter the username and password if the provider uses them. If the zip holds several OpenVPN profiles, pick one. Add more VPNs the same way. SiteHop doesn't edit a VPN: to change its credentials or other settings, add its file again under the same name. That replaces what the provider supplied and keeps the VPN's sites.
-3. **The VPNs** are in the sidebar, each with a dot in the menu bar's colours. **+** adds one and **−** removes the selected one after asking. Right-click a VPN for **Rename…**, **Show Servers** (Settings → Advanced on that VPN), **Check Sites**, **Switch Server** and **Remove VPN…** (also in the SiteHop menu). **Check Sites** checks every site of the VPN now, without waiting for the next check, for when a site shows ✓ but doesn't load in the browser; it is also in the SiteHop menu as **Check Sites** (**⌘R**) for the selected VPN. **Switch Server** leaves the VPN's server for the next ticked server that opens every site, the same switching that happens by itself when a site fails (step 6), for when a server works but you don't like it, such as a slow one. It tries up to 5 ticked servers and is greyed out while the VPN isn't connected, while it is being checked, or when it has no other ticked server. Removing a VPN disconnects it, removes its container and network (also one an earlier session started), and deletes its folder with its credentials, sites and server list. A browser that is already running keeps the old rules until you relaunch it. Renaming keeps the VPN's sites, credentials, servers and local port, so a running browser keeps working; the VPN reconnects under its new name.
+3. **The VPNs** are in the sidebar, each with a dot in the menu bar's colours. **+** adds one and **−** removes the selected one after asking. Right-click a VPN for:
+   - **Rename…** keeps its sites, credentials, servers and local port, so a running browser keeps working; the VPN reconnects under its new name.
+   - **Show Servers** opens its servers in [Settings → Advanced](#settings).
+   - **Check Sites** checks every site now, without waiting for the next check, for when a site shows ✓ but doesn't load in the browser. **⌘R** and **Check Sites** in the SiteHop menu do the same for the selected VPN.
+   - **Switch Server** moves the VPN to the next ticked server that opens every site, the same switch that happens by itself when a site fails (step 6), for when a server works but you don't like it, such as a slow one. It is greyed out while the VPN isn't connected or is being checked, and when there is no other ticked server.
+   - **Remove VPN…** disconnects it, removes its container, and deletes its folder with its credentials, sites and server list. A running browser keeps the old rules until you relaunch it.
 4. **The header** shows the selected VPN's name and its state in plain words: "Connected through Frankfurt, DE." (the place its traffic leaves from, from ipinfo.io through the VPN), "Connecting…", "Checking sites…", "2 sites don't open.", "Off. Add a site to turn it on." or "Couldn't connect." with **Try Again**. While a site doesn't open, **Check Again** next to it checks every site of the VPN again now. When every site opens there is nothing to do, so there is no button.
 5. **Add the sites** that should use this VPN in the last row: click anywhere on it and type a domain such as `example.com`, or paste a link, which is reduced to its host (`https://www.example.com/watch?v=1` becomes `www.example.com`). A site includes its subdomains. Press **Return** or click **+** to add it. Remove a site with its **−**, or select it and press **Delete**. Each change is saved at once, connects or disconnects the VPN to match (a VPN with no sites is off), and checks the new sites.
 
@@ -48,7 +57,7 @@ Closing the window leaves SiteHop running in the menu bar; quit it from the menu
 8. **The button at the bottom** appears only when there is something to do. **Open *browser*** opens the browser chosen in [Settings → Browser](#settings) with SiteHop's rules. **Relaunch *browser*** appears when the browser runs with old rules, with a line saying why, such as "*Browser* still uses the old list: example.com isn't routed yet. Relaunch it to apply." It also replaces **Open** when the browser is already open with your usual profile, since opening it with the rules quits and reopens it with your tabs. Browsers read the rules only at startup, so applying changed sites, VPNs or the browser choice needs a relaunch, which quits that browser first; a browser started earlier from here is quit as well. When the browser runs with the current rules, there is no button. The button stays disabled until every connected VPN has finished its check. If you click it while new sites are unchecked, SiteHop checks them first and opens the browser when they all work. Adding or removing a site or choosing another VPN cancels that, and a failing site stops it. After opening a page, the bottom line says **… loaded the proxy rules**: the browser fetched them, and the site check is the evidence that the VPNs work.
 
    With no supported browser installed, an orange note says so in place of the button, with **Which Browsers Work**. The VPNs and sites work as usual; only opening the sites needs a browser. SiteHop looks again when it comes to the front, when the menu opens and when Settings opens. If the browser you chose was uninstalled and another is installed, SiteHop uses that one and says so.
-9. Keep SiteHop running while you browse. Closing the window leaves it running in the menu bar. Quitting it removes every Gluetun container and its network with `docker compose down`. The Gluetun image stays, so the next start is quick. A VPN with no sites is disconnected the same way. While SiteHop runs, it checks every connected VPN again every 10 minutes, with every site. A site that fails is handled as in step 6, except when it doesn't answer over your normal connection either: then the site is probably down and the server stays. A VPN that couldn't connect is retried at the same interval. A server switch restarts only that VPN's container on the same port, so the browser keeps working without a relaunch.
+9. Keep SiteHop running while you browse. Closing the window leaves it running in the menu bar. Quitting it disconnects the VPNs and removes their containers; the tunnel software stays downloaded, so the next start is quick. A VPN with no sites is disconnected the same way. While SiteHop runs, it checks every connected VPN again every 10 minutes, with every site. A site that fails is handled as in step 6, except when it doesn't answer over your normal connection either: then the site is probably down and the server stays. A VPN that couldn't connect is retried at the same interval. A server switch restarts only that VPN's container on the same port, so the browser keeps working without a relaunch.
 
     If a browser started from SiteHop is still open, SiteHop asks about it first. That browser keeps SiteHop's rules until it relaunches, so once the VPNs disconnect, the listed sites stop loading in it. Nothing else was changed, so a relaunch without the rules is all it takes to return to normal.
     - **Usual profile:** **Relaunch *browser*** (the default) quits it and reopens it normally with your tabs. **Quit *browser*** closes it. **Leave It Running** keeps it as it is, and the listed sites stay broken there until you relaunch it yourself.
@@ -87,5 +96,24 @@ SiteHop has no account, analytics or tracking, and sends nothing to its author. 
 - **Docker Hub:** when the Gluetun image isn't on your machine, Docker pulls it.
 - **The Gluetun container** makes its own connections through the tunnel with Gluetun's default settings, such as DNS over TLS to Cloudflare for the proxied host names, a public-address lookup, a version check against GitHub, health-check connections and blocklist downloads. SiteHop doesn't change these; see the [Gluetun wiki](https://github.com/qdm12/gluetun-wiki) for what it does.
 - **GitHub (`api.github.com`)**, for update checks only: one request for the latest release of SiteHop, when you click **Check for Updates…** and, if you turned on automatic checks, when SiteHop starts and then at most once a day. GitHub sees your IP address and the request: `SiteHop/<version>` as the User-Agent, `Accept-Language: en`, and the standard headers the system adds to any request. SiteHop sends no identifier, profile, domain or setting, and keeps no cookies.
+
+## Uninstalling
+
+To remove SiteHop and everything it stored:
+
+1. In SiteHop, turn off **Open at Login** in Settings → General, then quit SiteHop from the menu bar. Quitting removes its containers.
+2. Move **SiteHop** from your Applications folder to the Bin.
+3. Delete the folder `~/Library/Application Support/SiteHop`: in Finder choose **Go → Go to Folder…** and paste the path. It holds your VPNs with their credentials, sites and servers, and the separate browser profile's data under `Browsers`.
+4. Delete the remembered choices, such as the browser, in Terminal:
+
+   ```sh
+   defaults delete io.github.psamusev.sitehop
+   ```
+
+5. Remove the tunnel software, the Gluetun image, from Docker, unless you use Gluetun yourself. `docker image ls qmcgaw/gluetun` lists it, and `docker image rm <image id>` removes it.
+
+   If SiteHop crashed or was force-quit before step 1, containers named `sitehop-…` may be left; `docker compose ls --all --filter name=sitehop-` lists them, and `docker compose -p <name> down` removes one.
+
+If you forgot step 1, remove SiteHop from **System Settings → General → Login Items**.
 
 See [Troubleshooting](troubleshooting.md) when a site doesn't load, and [How SiteHop works](how-it-works.md) for what happens behind each step.
