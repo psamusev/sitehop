@@ -44,7 +44,8 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | Source file | Contents |
 | --- | --- |
 | [main.swift](../src/SiteHop/main.swift) | [Command-line tools](#command-line-tools), and the app start when there are no arguments |
-| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window and the app's menus: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, browser launch, quitting |
+| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window and the app's menus: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, reconnecting after a network change or sleep, browser launch, quitting |
+| [Network.swift](../src/SiteHop/Network.swift) | Following the network with `NWPathMonitor` |
 | [StatusMenu.swift](../src/SiteHop/StatusMenu.swift) | The menu bar icon and its menu |
 | [Updates.swift](../src/SiteHop/Updates.swift) | Check for Updates and the automatic checks |
 | [QuitReason.swift](../src/SiteHop/QuitReason.swift) | Telling the user's quit from logout, restart and shutdown, and what each does |

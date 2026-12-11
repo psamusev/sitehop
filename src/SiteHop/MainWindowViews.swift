@@ -37,8 +37,6 @@ struct SiteRow: Equatable {
     /// One plain line under the site: why it fails, or that another VPN lists it too. Nil when there's nothing to say.
     var note: String?
     var noteIsWarning = false
-    /// The technical line of its last check, shown as the row's tooltip.
-    var detail: String?
 }
 
 /// A table that reports the Delete key, for removing the selected row.
@@ -441,7 +439,6 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
         remove.isHidden = !editable
         // Pinned to the cell's edges, so − stays at the right whatever the text.
         let cell = NSTableCellView()
-        cell.toolTip = site.detail
         for view in [icon, text, remove] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(view)

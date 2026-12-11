@@ -30,12 +30,14 @@ final class ProfileRun {
     var serversTried = 0
     /// The domains being checked right now; their rows show a spinner.
     var checkingDomains: Set<String> = []
-    /// The technical line of each domain's last check, such as "✓ a.com: HTTP 200 through the tunnel (HTTP 403 direct)".
-    var lastLines: [String: String] = [:]
     /// Domains whose last check got no answer over the normal connection either, so the site may be down.
     var downDirect: Set<String> = []
     /// A site was added while a check or server switch ran, so another check follows it.
     var recheckPending = false
+    /// Goes up when the network goes or changes, so a check that started before ignores its results.
+    var networkGeneration = 0
+    /// Tells whoever waits on a server test that it was dropped because the network changed.
+    var onAbandon: (() -> Void)?
 
     init(name: String) {
         self.name = name
@@ -97,6 +99,11 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private let dockerBanner = NSStackView()
     private let dockerBannerText = NSTextField(wrappingLabelWithString: "")
     private var watchTimer: Timer?
+    private let network = NetworkWatch()
+    /// Set while macOS reports no usable network: checks, server switches and tunnel starts wait for it.
+    private var offline = false
+    /// The pending reconnect after a network change or a wake, so several events in a row make one.
+    private var reconnect: DispatchWorkItem?
     /// The icon in the menu bar and its menu; SiteHop has no Dock icon.
     private var statusMenu: StatusMenu?
     /// Set when a launch was started from the menu, so a failure shows the window where the message is.
@@ -192,6 +199,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
         // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
         DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
         watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
+        network.onChange = { [weak self] online in self?.networkChanged(online: online) }
+        network.start()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
+                                                           name: NSWorkspace.didWakeNotification, object: nil)
         Updates.shared.start()
     }
 
@@ -404,7 +415,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     @objc private func tryAgainClicked() {
-        guard let run = selectedRun, !busy, !quitting else { return }
+        guard let run = selectedRun, !busy, !quitting, !offline else { return }
         if case .failed = run.tunnel.state { run.tunnel.start() }
     }
 
@@ -759,7 +770,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         for name in ProfileStore.names() {
             let run = self.run(name)
             switch (run.isActive, run.tunnel.state) {
-            case (true, .idle):
+            case (true, .idle) where !offline:
                 run.tunnel.start()
             case (false, .starting), (false, .ready), (false, .failed):
                 run.tunnel.stop {}
@@ -796,7 +807,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         guard let run = selectedRun else { return }
         nameLabel.stringValue = run.name
         stateLabel.stringValue = headline(run)
-        if case .failed = run.tunnel.state { tryAgainButton.isHidden = !run.isActive || dockerMissing != nil } else { tryAgainButton.isHidden = true }
+        if case .failed = run.tunnel.state { tryAgainButton.isHidden = !run.isActive || dockerMissing != nil || offline } else { tryAgainButton.isHidden = true }
         updateCheckButton()
         siteList.reload(siteRows(run))
         showDetails()
@@ -805,6 +816,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// The header's line in plain words: "Connected through Frankfurt, DE.", "Connecting…", "Couldn't connect."
     private func headline(_ run: ProfileRun) -> String {
         guard run.isActive else { return "Off. Add a site to turn it on." }
+        if offline { return "Offline. SiteHop reconnects when the network is back." }
         switch run.tunnel.state {
         case .idle: return "Stopped."
         case .starting: return run.serverTesting ? "Switching servers…" : (run.tunnel.note ?? "Connecting…")
@@ -831,7 +843,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             let state: SiteState
             if run.serverTesting || run.checkingDomains.contains(domain) {
                 state = .checking
-            } else if !run.tunnel.isReady {
+            } else if offline || !run.tunnel.isReady {
                 state = .waiting
             } else if let result {
                 state = result.ok ? .works : .fails
@@ -839,8 +851,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 state = .unchecked
             }
             var row = SiteRow(domain: domain, state: state)
-            row.detail = run.lastLines[domain]
-                ?? result.map { "\($0.ok ? "✓" : "✗") \(domain) on \(pool.current ?? "?"), checked \(timeFormat.string(from: $0.at))" }
             if state == .fails {
                 if run.downDirect.contains(domain) {
                     row.note = "Doesn’t open over your normal connection either. The site may be down."
@@ -869,6 +879,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         if let checked = run.lastChecked { facts.append("checked \(timeFormat.string(from: checked))") }
         var lines = [facts.joined(separator: " · ")]
         if case .failed(let message) = run.tunnel.state, run.isActive { lines.append("✗ Couldn’t connect: \(message)") }
+        if offline, run.isActive { lines.append("Offline: checks and server switches wait for the network.") }
         if !run.results.isEmpty { lines.append(run.results) }
         resultsText = lines.joined(separator: "\n")
     }
@@ -1112,7 +1123,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         guard ProfileStore.names().contains(name) else { return false }
         let run = self.run(name)
         return menuActionsEnabled && run.isActive && run.tunnel.isReady && !run.checking && !run.serverTesting && !busy
-            && dockerMissing == nil
+            && dockerMissing == nil && !offline
     }
 
     /// Check Again in the header: every site of the selected VPN.
@@ -1136,7 +1147,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// With nothing new to check, everything is checked again.
     private func runDomainCheck(_ run: ProfileRun, allowSwitch: Bool = true, note: String? = nil, watch: Bool = false,
                                 full: Bool = true) {
-        guard !run.checking || note != nil, run.isActive else { return }
+        guard !run.checking || note != nil, run.isActive, !offline else { return }
+        let generation = run.networkGeneration
         let domains = run.settings.domains
         // What to check if the tunnel stays as it is now: only the new domains, unless a full check was asked for.
         func targetsNow() -> [String] {
@@ -1153,7 +1165,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let header = note.map { [$0] } ?? []
         if !watch { show(run, header + ["Waiting for the tunnel…"] + storedLines(run, domains, checking: Set(targets))) }
         run.tunnel.whenReady { [weak self, weak run] failure in
-            guard let self, let run, self.runs[run.name] === run else { return }
+            guard let self, let run, self.runs[run.name] === run, run.networkGeneration == generation else { return }
             if let failure {
                 run.checkingDomains = []
                 self.setChecking(run, false)
@@ -1168,7 +1180,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
             }
             checkDomains(targets, port: run.settings.port) { report in
                 DispatchQueue.main.async {
-                    guard self.runs[run.name] === run else { return }
+                    // A check that ran while the network went or changed says nothing about the sites.
+                    guard self.runs[run.name] === run, run.networkGeneration == generation else { return }
                     run.checkingDomains = []
                     // Removing the last site stopped the tunnel and reset the check; nothing is left to report.
                     guard run.isActive else { return }
@@ -1182,7 +1195,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
                     report.failed = report.failed.filter(kept.contains)
                     report.downEverywhere = report.downEverywhere.filter(kept.contains)
                     run.lastChecked = Date()
-                    for (domain, line) in zip(done, report.lines) { run.lastLines[domain] = line }
                     run.downDirect.subtract(done)
                     run.downDirect.formUnion(report.downEverywhere)
                     self.refreshExit(run)
@@ -1245,14 +1257,14 @@ final class Launcher: NSObject, NSApplicationDelegate {
         guard ProfileStore.names().contains(name) else { return false }
         let run = self.run(name)
         return menuActionsEnabled && run.isActive && run.tunnel.isReady && !run.checking && !run.serverTesting && !busy
-            && dockerMissing == nil && !Pool.alternatives(Pool.load(name), domains: run.settings.domains).isEmpty
+            && dockerMissing == nil && !offline && !Pool.alternatives(Pool.load(name), domains: run.settings.domains).isEmpty
     }
 
     /// Switch Server on a VPN's right-click menu: leaves the server in use for the next ticked one that loads every domain.
     func switchServerNow(_ name: String) {
         guard ProfileStore.names().contains(name) else { return }
         let run = self.run(name)
-        guard menuActionsEnabled, run.isActive, !run.checking, !run.serverTesting, !busy, dockerMissing == nil else { return }
+        guard menuActionsEnabled, run.isActive, !run.checking, !run.serverTesting, !busy, dockerMissing == nil, !offline else { return }
         let domains = run.settings.domains
         guard !Pool.alternatives(Pool.load(name), domains: domains).isEmpty else {
             // Nothing to switch to: say so without touching the state of the check.
@@ -1364,7 +1376,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// nothing to act on, and Check Sites (right-click the VPN) is there for a site that fails only in the browser.
     private func updateCheckButton() {
         guard let run = selectedRun, run.isActive, run.tunnel.isReady, run.failedCount > 0, !run.checking, !run.serverTesting,
-              dockerMissing == nil else {
+              dockerMissing == nil, !offline else {
             checkAgainButton.isHidden = true
             return
         }
@@ -1376,9 +1388,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// Launch waits until every running tunnel has finished its domain check, so the browser starts on checked tunnels.
     private func updateLaunchEnabled() {
         let active = activeRuns
-        launch.isEnabled = !busy && !quitting && selectedBrowser != nil && !active.isEmpty && dockerMissing == nil
+        launch.isEnabled = !busy && !quitting && selectedBrowser != nil && !active.isEmpty && dockerMissing == nil && !offline
             && active.allSatisfy { !$0.checking && $0.checkFinished }
         launch.toolTip = launch.isEnabled ? nil
+            : offline ? "Needs a network connection."
             : dockerMissing != nil ? "Needs a Docker engine with its command line tool. See the message above."
             : selectedBrowser == nil ? "Needs a Chromium-based browser, such as Chrome, Edge or Opera."
             : active.isEmpty ? "Add a site first." : "Available once every site has been checked."
@@ -1386,7 +1399,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     /// Checks every running tunnel again, and restarts a failed one. Runs every `watchInterval`.
     private func watch() {
-        guard !busy, !quitting else { return }
+        guard !busy, !quitting, !offline else { return }
         for run in activeRuns where !run.checking && !run.serverTesting {
             switch run.tunnel.state {
             case .ready: runDomainCheck(run, watch: true)
@@ -1401,6 +1414,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// How a profile's tunnel is doing, with the words the menu shows for it.
     private func health(_ run: ProfileRun) -> (ProfileHealth, String) {
         guard run.isActive else { return (.off, "off, no sites") }
+        if offline { return (.stopped, "offline") }
         switch run.tunnel.state {
         case .idle: return (.stopped, "stopped")
         case .failed: return (.failing, "couldn’t connect")
@@ -1459,6 +1473,69 @@ final class Launcher: NSObject, NSApplicationDelegate {
         showWindow()
     }
 
+    // MARK: Network
+
+    /// The network went, came back or moved to another one. Offline, checks, server switches and tunnel starts wait,
+    /// and anything under way is dropped, because it would blame the sites or servers for the missing network.
+    /// Back online, or on another network, every VPN reconnects and checks its sites again.
+    private func networkChanged(online: Bool) {
+        offline = !online
+        if online {
+            scheduleReconnect("the network changed")
+        } else {
+            reconnect?.cancel()
+            launchAfterCheck = nil
+            runs.values.forEach(drop)
+            if let pane = settingsWindow?.servers { pane.setTesting(run(pane.profile).checking) }
+            updateLaunchEnabled()
+            showTunnelStates()
+        }
+    }
+
+    /// After sleep the tunnels' connections are usually gone. Offline, the network coming back reconnects them.
+    @objc private func didWake() {
+        guard !offline else { return }
+        scheduleReconnect("the Mac woke from sleep", after: 5)
+    }
+
+    /// A wake often comes with network events of its own; whatever arrives meanwhile makes one reconnect, and going
+    /// offline cancels it. A wake waits longer, so the network events that follow it come first.
+    private func scheduleReconnect(_ reason: String, after delay: TimeInterval = 1) {
+        reconnect?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.reconnectAll(reason) }
+        reconnect = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Restarts every VPN's tunnel, so it connects afresh over the network as it is now, then checks its sites as
+    /// when it first connected, switching servers if one fails. Tunnels that waited for the network start now.
+    private func reconnectAll(_ reason: String) {
+        guard !offline, !quitting else { return }
+        for run in activeRuns {
+            drop(run)
+            if !run.tunnel.isIdle { run.tunnel.stop {} }
+            run.results = "Reconnecting at \(timeFormat.string(from: Date())): \(reason)."
+        }
+        if let pane = settingsWindow?.servers { pane.setTesting(run(pane.profile).checking) }
+        startActiveTunnels()
+    }
+
+    /// Forgets a check or server test under way: its results would come from a network that is gone.
+    private func drop(_ run: ProfileRun) {
+        run.networkGeneration += 1
+        run.checkingDomains = []
+        run.recheckPending = false
+        run.checking = false
+        run.checkFinished = false
+        guard run.serverTesting else { return }
+        run.serverTesting = false
+        // Stopping the tunnel ends the test; the tunnel starts again when the network allows.
+        run.tunnel.stop {}
+        let abandon = run.onAbandon
+        run.onAbandon = nil
+        abandon?()
+    }
+
     // MARK: Servers
 
     // MARK: Dock icon and menus
@@ -1508,11 +1585,13 @@ final class Launcher: NSObject, NSApplicationDelegate {
                                     completion: @escaping (String) -> Void) {
         let run = self.run(profile)
         guard !run.checking, dockerMissing == nil else { return }
+        guard !offline else { completion("The Mac is offline. Test the servers once the network is back."); return }
         let domains = run.settings.domains
         guard !domains.isEmpty else { completion("Add sites to this VPN first."); return }
         let addresses = Pool.load(profile).servers.map(\.address)
         guard !addresses.isEmpty else { completion("The server list is empty."); return }
         run.serverTesting = true
+        run.onAbandon = { completion("Stopped because the network changed. Test again once it’s back.") }
         setChecking(run, true)
         show(run, ["Testing \(addresses.count) servers…"])
         run.tunnel.testServers(addresses, domains: domains, stopAtFirstPass: false, tickReachable: true,
@@ -1525,6 +1604,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }, completion: { [weak self, weak run] _, failure in
             guard let self, let run, self.runs[run.name] === run else { return }
             run.serverTesting = false
+            run.onAbandon = nil
             // Sites removed during the test lose the results it stored for them.
             let domains = run.settings.domains
             Pool.pruneResults(profile, keeping: domains)
@@ -1551,7 +1631,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// Restarts the tunnel after the ticks changed, if its server is no longer ticked.
     func serversChanged(profile: String) {
         let run = self.run(profile)
-        guard run.isActive else { return }
+        guard run.isActive, !offline else { return }
         let pool = Pool.load(profile)
         if pool.servers.first(where: { $0.address == pool.current })?.enabled != true { run.tunnel.start() }
     }
@@ -1679,7 +1759,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     @objc private func beginLaunch() {
-        guard !busy, dockerMissing == nil, let browser = selectedBrowser else { return }
+        guard !busy, dockerMissing == nil, !offline, let browser = selectedBrowser else { return }
         do {
             let active = Settings.active()
             guard !active.isEmpty else { throw SetupError("Add a site to a VPN first.") }
