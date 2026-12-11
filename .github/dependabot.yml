@@ -1,0 +1,11 @@
+# Update pull requests for the pinned Gluetun image and the GitHub Actions in the workflows.
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directory: /gluetun
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

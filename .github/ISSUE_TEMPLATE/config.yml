@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/psamusev/sitehop/security/advisories/new
+    about: Report vulnerabilities privately, not in a public issue.
+  - name: Troubleshooting
+    url: https://github.com/psamusev/sitehop/blob/main/docs/troubleshooting.md
+    about: Sites that don't open, VPNs that don't connect.

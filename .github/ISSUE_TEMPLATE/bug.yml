@@ -1,0 +1,44 @@
+name: Bug
+description: Something in SiteHop doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Leave out usernames, passwords, server addresses you want to keep private and the contents of your VPN profiles.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SiteHop version
+      description: SiteHop → About SiteHop.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: macOS and Mac
+      placeholder: macOS 15.2, Apple silicon
+    validations:
+      required: true
+  - type: input
+    id: docker
+    attributes:
+      label: Docker engine
+      placeholder: Docker Desktop 4.40, OrbStack, Colima…
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      placeholder: Chrome, Edge, Brave…
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: The text under Show Details in the window, with private details removed.
