@@ -30,8 +30,6 @@ final class ProfileRun {
     var serversTried = 0
     /// The domains being checked right now; their rows show a spinner.
     var checkingDomains: Set<String> = []
-    /// The technical line of each domain's last check, such as "✓ a.com: HTTP 200 through the tunnel (HTTP 403 direct)".
-    var lastLines: [String: String] = [:]
     /// Domains whose last check got no answer over the normal connection either, so the site may be down.
     var downDirect: Set<String> = []
     /// A site was added while a check or server switch ran, so another check follows it.
@@ -853,8 +851,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 state = .unchecked
             }
             var row = SiteRow(domain: domain, state: state)
-            row.detail = run.lastLines[domain]
-                ?? result.map { "\($0.ok ? "✓" : "✗") \(domain) on \(pool.current ?? "?"), checked \(timeFormat.string(from: $0.at))" }
             if state == .fails {
                 if run.downDirect.contains(domain) {
                     row.note = "Doesn’t open over your normal connection either. The site may be down."
@@ -1199,7 +1195,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
                     report.failed = report.failed.filter(kept.contains)
                     report.downEverywhere = report.downEverywhere.filter(kept.contains)
                     run.lastChecked = Date()
-                    for (domain, line) in zip(done, report.lines) { run.lastLines[domain] = line }
                     run.downDirect.subtract(done)
                     run.downDirect.formUnion(report.downEverywhere)
                     self.refreshExit(run)
