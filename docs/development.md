@@ -23,7 +23,7 @@ Build the app and open your build; quit any SiteHop that is already running firs
 open bin/SiteHop.app
 ```
 
-Using the app is the same as with a release (see [Using SiteHop](usage.md)), except that a build made on your Mac opens without the Gatekeeper step. Your build and a release share the same data folder and settings.
+Using the app is the same as with a release (see [Using SiteHop](usage.md)), except that a build made on your Mac opens without the **Open Anyway** step. Your build and a release share the same data folder and settings.
 
 ## Project layout
 

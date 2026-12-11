@@ -23,7 +23,7 @@ You need:
 [Requirements](docs/requirements.md) has the full list and how to check each item.
 
 1. Download the SiteHop `.zip` from the [latest release](https://github.com/psamusev/sitehop/releases/latest), unzip it, and move **SiteHop** to your Applications folder.
-2. Open SiteHop. macOS blocks the first open, because releases aren't signed with an Apple Developer ID yet: go to **System Settings → Privacy & Security** and click **Open Anyway** next to the SiteHop message.
+2. Open SiteHop. The first time, macOS stops it from opening: go to **System Settings → Privacy & Security**, click **Open Anyway** next to the SiteHop message, and confirm. Later opens work normally.
 3. Click **Add VPN…** and choose your provider's `.ovpn` or `.zip`, then enter the username and password if the provider uses them.
 4. Add the sites that should use this VPN: type a domain or paste a link and press **Return**. SiteHop connects the VPN and shows ✓ next to each site that opens through it.
 5. Click **Open Chrome** (or the browser you chose in Settings). The listed sites now go through the VPN; everything else doesn't.

@@ -86,7 +86,7 @@ Open Settings with **⌘,** or **Settings…** in the menu. Changes take effect 
 
 SiteHop doesn't update itself. **Check for Updates…** tells you whether a newer version exists, and **Download…** opens its release page. You can also let SiteHop check once a day: it asks after you first open the browser, and the setting is in Settings → General.
 
-To install a new version, quit SiteHop, replace it in your Applications folder with the new one and open it. Go through **Open Anyway** again, as in [Requirements](requirements.md). Your VPNs, sites and settings are kept.
+To install a new version, quit SiteHop, replace it in your Applications folder with the new one and open it. The first open needs **Open Anyway** again, as when you [installed it](../README.md#get-started). Your VPNs, sites and settings are kept.
 
 ## Privacy
 

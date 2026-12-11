@@ -15,8 +15,6 @@ SiteHop checks for the `docker` command and the Compose plugin when it starts an
 
 Your usual network connection, or a VPN you keep on, carries everything that isn't on a list. SiteHop doesn't touch it.
 
-SiteHop is not yet signed with an Apple Developer ID or notarized. macOS therefore blocks the first open of a downloaded copy: open **System Settings → Privacy & Security** and click **Open Anyway** next to the SiteHop message. A copy you built on your own Mac opens without this.
-
 SiteHop routes websites in the browser, not other apps. Safari and Firefox are not supported, and neither is planned. Safari has no proxy setting of its own: routing it would mean changing the proxy settings of the whole Mac, which SiteHop never does. Firefox can't be given the rules when it starts.
 
 Tested with macOS 27.2 on Apple silicon, Docker Desktop 29.10 with Compose 5.8, and Chrome 158. Other engines and browsers in the lists above are supported by design but untested.
