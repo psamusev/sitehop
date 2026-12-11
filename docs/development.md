@@ -88,7 +88,8 @@ exe='bin/SiteHop.app/Contents/MacOS/SiteHop'   # or /Applications/SiteHop.app/Co
 printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty input turns the profile off
 "$exe" --print-profiles-pac                # the PAC the browser gets, for all profiles
 "$exe" --convert-profile ~/Downloads/vpn.zip [profile-in-zip]   # print the converted config, write nothing
-"$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines
+"$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines; a name in use is replaced
+"$exe" --set-credentials 'Name' < credentials   # change the username and password in place
 "$exe" --print-runtime-config [name] [address]   # the config Gluetun will read, for the chosen or given server
 "$exe" --delete-profile 'Name'            # stop its tunnel and delete the profile's folder; the tunnel is removed only if the engine runs
 "$exe" --rename-profile 'Name' 'New'     # rename a profile, keeping its domains, port, credentials and servers; quit SiteHop first

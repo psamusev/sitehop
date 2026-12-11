@@ -15,7 +15,7 @@ VPN servers are sometimes slow. A ✗ that clears after **Check Again** was slow
 
 ## "Couldn't connect."
 
-**Show Details** has the reason. Usually the username or password is wrong (it is often not your account's login; add the VPN's file again to change it), the provider's OpenVPN file has expired (download a new one and add it under the same name), or the engine isn't running. "Another program or container already uses port 8888" means something else holds the VPN's local port; quit that program.
+**Show Details** has the reason. Usually the username or password is wrong (it is often not your account's login; right-click the VPN and choose **Change Username and Password…**), the provider's OpenVPN file has expired (download a new one, add it as a new VPN and move the sites to it), or the engine isn't running. "Another program or container already uses port 8888" means something else holds the VPN's local port; quit that program.
 
 ## Docker isn't found or isn't running
 

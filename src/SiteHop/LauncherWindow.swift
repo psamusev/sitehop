@@ -236,6 +236,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         vpnList.onAdd = { [weak self] in self?.chooseProfileFile() }
         vpnList.onRemove = { [weak self] name in self?.removeVPN(name) }
         vpnList.onRename = { [weak self] name in self?.renameVPN(name) }
+        vpnList.onChangeCredentials = { [weak self] name in self?.changeCredentials(name) }
         vpnList.onShowServers = { [weak self] name in self?.showSettings(.advanced, vpn: name) }
         vpnList.onSwitchServer = { [weak self] name in self?.switchServerNow(name) }
         vpnList.onCheckSites = { [weak self] name in self?.checkSites(name) }
@@ -953,6 +954,53 @@ final class Launcher: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Asks for a new username and password, then disconnects the VPN, rewrites its credential files and connects it
+    /// again, checking its sites as when it first connected. Its sites, port and servers stay.
+    private func changeCredentials(_ name: String) {
+        guard !busy, canChange(name) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Change the username and password of “\(name)”"
+        alert.informativeText = "SiteHop reconnects the VPN with them. Its sites and servers stay."
+        alert.addButton(withTitle: "Change")
+        alert.addButton(withTitle: "Cancel")
+        let user = NSTextField(string: ProfileStore.user(of: name))
+        let password = NSSecureTextField(string: "")
+        user.contentType = .username
+        password.contentType = .password
+        let grid = NSGridView(views: [[NSTextField(labelWithString: "Username"), user],
+                                      [NSTextField(labelWithString: "Password"), password]])
+        grid.rowSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        for field in [user, password] { field.widthAnchor.constraint(equalToConstant: 240).isActive = true }
+        grid.frame = NSRect(origin: .zero, size: grid.fittingSize)
+        alert.accessoryView = grid
+        alert.window.initialFirstResponder = user.stringValue.isEmpty ? user : password
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self, !self.busy, self.canChange(name) else { return }
+            let (newUser, newPassword) = (user.stringValue, password.stringValue)
+            if self.launchAfterCheck == name { self.launchAfterCheck = nil }
+            self.setBusy(true)
+            self.status.stringValue = "Changing the username and password of “\(name)”…"
+            let run = self.run(name)
+            self.drop(run)
+            run.tunnel.stop {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let outcome = Result { try ProfileStore.setCredentials(name, user: newUser, password: newPassword) }
+                    DispatchQueue.main.async {
+                        self.setBusy(false)
+                        self.status.stringValue = ""
+                        if case .failure(let error) = outcome {
+                            self.showError("The username and password of “\(name)” can’t be changed", error)
+                        } else {
+                            run.results = "Reconnecting with the new username and password."
+                        }
+                        self.startActiveTunnels()
+                    }
+                }
+            }
+        }
+    }
+
     /// Asks for a new name, then disconnects the VPN, renames its folder and connects it again. Its sites, port,
     /// credentials and servers stay, so a running browser keeps working.
     private func renameVPN(_ name: String) {
@@ -1108,20 +1156,24 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func finishImport(source: ProfileSource, profile url: URL,
-                              request: (name: String, user: String, password: String), replace: Bool = false) {
+    /// Adding always adds: a name in use is offered with a number instead. Changing a VPN's username and password
+    /// has its own item on the VPN's right-click menu.
+    private func finishImport(source: ProfileSource, profile url: URL, request: (name: String, user: String, password: String)) {
         do {
             let converted = try convertProfile(at: url, within: source.root)
             let name = ProfileStore.cleanName(request.name)
-            if !replace && ProfileStore.names().contains(name) {
+            let free = ProfileStore.freeName(name)
+            if free != name {
                 let alert = NSAlert()
-                alert.messageText = "Replace “\(name)”?"
-                alert.informativeText = "A VPN with this name exists. Adding it again replaces its OpenVPN profile and credentials, and keeps its sites."
-                alert.addButton(withTitle: "Replace")
+                alert.messageText = "A VPN named “\(name)” exists"
+                alert.informativeText = "Add this one as “\(free)”? To change the username and password of “\(name)”, "
+                    + "right-click it and choose Change Username and Password."
+                alert.addButton(withTitle: "Add as “\(free)”")
                 alert.addButton(withTitle: "Cancel")
                 alert.beginSheetModal(for: window) { [weak self] response in
                     guard response == .alertFirstButtonReturn else { return }
-                    DispatchQueue.main.async { self?.finishImport(source: source, profile: url, request: request, replace: true) }
+                    let renamed = (name: free, user: request.user, password: request.password)
+                    DispatchQueue.main.async { self?.finishImport(source: source, profile: url, request: renamed) }
                 }
                 return
             }
@@ -1129,11 +1181,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
             Settings.ensure()
             reloadProfiles()
             selectProfile(name)
-            // A replaced profile's tunnel restarts with the new configuration.
-            let run = self.run(name)
-            if run.isActive, !run.tunnel.isIdle { run.tunnel.start() }
             startActiveTunnels()
-            if !run.isActive { siteList.focusAddField() }
+            siteList.focusAddField()
         } catch {
             showError("The VPN can’t be added", error)
         }

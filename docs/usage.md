@@ -13,12 +13,13 @@ Click **Add VPN…** (or **+** under the list of VPNs) and choose the OpenVPN fi
 Right-click a VPN for:
 
 - **Rename…**: the sites, credentials and servers stay.
+- **Change Username and Password…**: reconnects with the new ones; the sites and servers stay.
 - **Show Servers**: its servers in [Settings → Advanced](#settings).
 - **Check Sites**: checks every site now.
 - **Switch Server**: moves to another server that opens every site, for when one works but is slow.
 - **Remove VPN…**: disconnects it and deletes it with its credentials, sites and servers. **−** under the list does the same.
 
-To change a VPN's credentials, add its file again under the same name. Its sites stay.
+Adding a file under a name that a VPN already has adds it as a new VPN, such as “Germany 2”.
 
 ## Add sites
 
