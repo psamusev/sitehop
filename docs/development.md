@@ -43,7 +43,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 
 | Source file | Contents |
 | --- | --- |
-| [main.swift](../src/SiteHop/main.swift) | [Command-line tools](#command-line-tools), and the app start when there are no arguments |
+| [main.swift](../src/SiteHop/main.swift) | [Command-line tools](#command-line-tools), and the app start when there are no arguments, which hands over to a SiteHop that already runs |
 | [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window and the app's menus: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, reconnecting after a network change or sleep, browser launch, quitting |
 | [Network.swift](../src/SiteHop/Network.swift) | Following the network with `NWPathMonitor` |
 | [StatusMenu.swift](../src/SiteHop/StatusMenu.swift) | The menu bar icon and its menu |
