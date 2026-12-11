@@ -23,7 +23,7 @@ Build the app and open your build; quit any SiteHop that is already running firs
 open bin/SiteHop.app
 ```
 
-Using the app is the same as with a release (see [Using SiteHop](usage.md)), except that a build made on your Mac opens without the Gatekeeper step. Your build and a release share the same data folder and settings.
+Using the app is the same as with a release (see [Using SiteHop](usage.md)), except that a build made on your Mac opens without the **Open Anyway** step. Your build and a release share the same data folder and settings.
 
 ## Project layout
 
@@ -35,7 +35,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [src/AppIcon.png](../src/AppIcon.png) and [src/AppIcon.icns](../src/AppIcon.icns) | Icon artwork and macOS bundle icon |
 | [tests/e2e/](../tests/e2e/) | End-to-end tests that run the built app, written as ES modules for Node's test runner (see [Test](#test)) |
 | [package.json](../package.json) | Declares the minimum Node.js version and the `npm test` script. The tests have no npm dependencies |
-| [.github/workflows/](../.github/workflows/) | GitHub Actions: `tests.yml` and `release.yml` (the Release button; see [Continuous integration](#continuous-integration) and [Release](#release)) |
+| [.github/workflows/](../.github/workflows/) | GitHub Actions: `tests.yml` and `release.yml` (see [Continuous integration](#continuous-integration)) |
 | [build.sh](../build.sh) | Compiles, bundles, and ad hoc signs the app |
 | [Package.swift](../Package.swift) | For editors only: tells SourceKit-LSP that `src/SiteHop` is one module. `build.sh` remains the build |
 | [.vscode/](../.vscode/) | VS Code tasks, debug configurations and recommended extensions (see [VS Code](#vs-code)) |
@@ -43,8 +43,11 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 
 | Source file | Contents |
 | --- | --- |
-| [main.swift](../src/SiteHop/main.swift) | Command-line tools, and the app start when there are no arguments |
-| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, browser launch |
+| [main.swift](../src/SiteHop/main.swift) | [Command-line tools](#command-line-tools), and the app start when there are no arguments |
+| [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window and the app's menus: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, browser launch, quitting |
+| [StatusMenu.swift](../src/SiteHop/StatusMenu.swift) | The menu bar icon and its menu |
+| [Updates.swift](../src/SiteHop/Updates.swift) | Check for Updates and the automatic checks |
+| [QuitReason.swift](../src/SiteHop/QuitReason.swift) | Telling the user's quit from logout, restart and shutdown, and what each does |
 | [MainWindowViews.swift](../src/SiteHop/MainWindowViews.swift) | The window's sidebar of VPNs and its site rows |
 | [SettingsWindow.swift](../src/SiteHop/SettingsWindow.swift) | The Settings window (General, Browser, Advanced) and the login item |
 | [ServersPane.swift](../src/SiteHop/ServersPane.swift) | A profile's server list in Settings → Advanced, and the import sheet's zip choice |
@@ -72,7 +75,33 @@ codesign --verify --strict bin/SiteHop.app
 
 `DEBUG=1 ./build.sh` builds without optimization and writes the debug symbols to `bin/SiteHop.app.dSYM`, where the debugger finds them.
 
-For an Intel Mac on macOS 13–26, build a universal app with `UNIVERSAL=1 ./build.sh`. It adds an `x86_64` slice, joined with `lipo`. Its link prints `ignoring file ... libswiftCompatibilityPacks.a: fat file missing arch 'x86_64'`; that library back-deploys a Swift feature the app doesn't use. The Intel slice is off by default: on Apple silicon it can only run through Rosetta, which macOS 28 drops for apps like this one. Running it there, for example with `arch -x86_64`, makes macOS 27 show an "App Update Required" notice. The Intel slice has only been run under Rosetta, not on an Intel Mac.
+For an Intel Mac, `UNIVERSAL=1 ./build.sh` adds an `x86_64` slice. It has only been run under Rosetta, not on an Intel Mac.
+
+## Command-line tools
+
+The app's executable is also a command-line tool for scripting and diagnosing tunnels. It shares the window's code and data, and waits for the window through the tunnel locks. Without a name, a command uses the profile selected in the window.
+
+```sh
+exe='bin/SiteHop.app/Contents/MacOS/SiteHop'   # or /Applications/SiteHop.app/Contents/MacOS/SiteHop
+"$exe" --list-profiles                     # profiles with port and domain count; * marks the window's profile
+printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty input turns the profile off
+"$exe" --print-profiles-pac                # the PAC the browser gets, for all profiles
+"$exe" --convert-profile ~/Downloads/vpn.zip [profile-in-zip]   # print the converted config, write nothing
+"$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines
+"$exe" --print-runtime-config [name] [address]   # the config Gluetun will read, for the chosen or given server
+"$exe" --delete-profile 'Name'            # stop its tunnel and delete the profile's folder; the tunnel is removed only if the engine runs
+"$exe" --rename-profile 'Name' 'New'     # rename a profile, keeping its domains, port, credentials and servers; quit SiteHop first
+"$exe" --servers [name]                    # server list: * in use, [x] ticked, last result
+"$exe" --test-servers [name]               # test every server with the profile's domains, tick those that pass
+"$exe" --tick-servers 'Name' 1.2.3.4 ...   # tick exactly these servers
+"$exe" --check-backend [name]              # start the profile's tunnel and wait until it is healthy
+"$exe" --check-domains [name]              # the profile's domains through its tunnel and directly
+"$exe" --exit [name]                       # the running tunnel's exit address and place
+"$exe" --stop-backend [name]
+"$exe" --clean-up-tunnels                  # remove sitehop-… tunnels no profile with domains owns; needs the engine running
+```
+
+`--check-domains` exits with status 1 if a domain fails through the tunnel. `--check-backend`, `--test-servers` and `--stop-backend` exit with status 1 when `docker` or its Compose plugin is missing. Other flags exist only for the tests, such as `--quit-plan`, `--overall-state` and `--check-release`; [main.swift](../src/SiteHop/main.swift) lists them all.
 
 ## Test
 
@@ -80,46 +109,11 @@ For an Intel Mac on macOS 13–26, build a universal app with `UNIVERSAL=1 ./bui
 npm test
 ```
 
-`npm test` runs `node --test 'tests/e2e/*.test.js'`; either works. These are end-to-end tests: they run the built app's command-line tools as a user would, and evaluate the PAC it writes as JavaScript, the way the browser does. They use `bin/SiteHop.app`, or the executable in `SITEHOP_BIN`. Each test sets `SITEHOP_DATA_DIR` to its own temporary folder, so it never touches your real profiles. `SITEHOP_DOCKER` makes the app use that file as its `docker` command, and nothing else, instead of searching the `PATH` and the usual folders; every test sets it to a path that doesn't exist, so a test can never reach your real engine or its tunnels, and the Docker check tests point it at a fake script. None needs Docker, a VPN profile or the network beyond resolving `localhost`.
-
-| Test file | Covers |
-| --- | --- |
-| [tests/e2e/pac.test.js](../tests/e2e/pac.test.js) | The PAC for one domain list: matching, bypasses, invalid input |
-| [tests/e2e/profile-import.test.js](../tests/e2e/profile-import.test.js) | Conversion, credentials, permissions, replacing, zips, rejected profiles |
-| [tests/e2e/server-pool.test.js](../tests/e2e/server-pool.test.js) | Server lists, `profile.conf`, ticks, unlisted servers, unresolvable hosts |
-| [tests/e2e/profiles.test.js](../tests/e2e/profiles.test.js) | Several profiles: ports, domain lists, overlap warning, longest-match PAC, replacing keeps settings |
-| [tests/e2e/delete-profile.test.js](../tests/e2e/delete-profile.test.js) | Deleting a profile: folder, list, PAC, unknown names |
-| [tests/e2e/helpers.js](../tests/e2e/helpers.js) | Shared workspace, runner and PAC evaluation |
-
-The live checks in [Command-line tools](command-line.md) and [Troubleshooting](troubleshooting.md) do use Docker and the real tunnels.
+`npm test` runs `node --test 'tests/e2e/*.test.js'`. The tests run the built app's command-line tools, `bin/SiteHop.app` or the executable in `SITEHOP_BIN`, and evaluate the PAC it writes the way the browser does. Each test gets its own data folder through `SITEHOP_DATA_DIR`, and `SITEHOP_DOCKER` points at a fake or missing `docker`, so no test touches your VPNs, your Docker engine or the network.
 
 ## Continuous integration
 
-[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on a macOS 15 Apple silicon runner: it sets up Node.js 24, runs `./build.sh` and then `npm test`. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains (`actions/checkout`, `actions/setup-node`), by major version tag (`@v7`), so they get that version's fixes automatically; move to the next major version by hand. Pin any action from another publisher to a full commit SHA, with the version in a comment.
-
-## Release
-
-The only way to release is the **Release** workflow ([release.yml](../.github/workflows/release.yml)): open **Actions → Release → Run workflow**, choose `main`, and optionally type a version (`X.Y.Z`). Leave it empty to raise the patch number of `CFBundleShortVersionString`. The workflow refuses to run unless all of these hold:
-
-- it runs on `main`;
-- the version is `X.Y.Z`, strictly greater than the current one;
-- the tag `vX.Y.Z` does not exist locally or on the remote;
-- [CHANGELOG.md](../CHANGELOG.md) has entries under **Unreleased**.
-
-It then sets `CFBundleShortVersionString` in [src/Info.plist](../src/Info.plist) to the version and adds 1 to `CFBundleVersion`; moves the **Unreleased** entries to a `## [<version>] - <date>` section (text under **Unreleased** before its first `###` heading, such as a note, is dropped, not moved, so put entries under `###` headings), leaves **Unreleased** empty, and updates the link references at the bottom; builds with `./build.sh` and runs `npm test`, with nothing committed yet, so a failure pushes nothing; commits "Release <version>" as `github-actions[bot]`, creates the annotated tag `v<version>`, and pushes both to `main` in one atomic push. Last, its Publish job publishes the release in the same run (a tag pushed with the built-in token starts no other workflow). Pushing a tag by hand releases nothing. The version and changelog logic is in [.github/scripts/release.mjs](../.github/scripts/release.mjs), which you can run by hand on a copy of the files.
-
-The workflow **commits directly to `main`**. If branch protection that requires pull requests is added later, give the workflow a bypass (for example a ruleset bypass for GitHub Actions), or it can no longer release. One release runs at a time. GitHub keeps at most one waiting run per concurrency group, so if a second and a third are started while one runs, the newer replaces the waiting one; re-run whatever was cancelled once the first finishes. Releases are rare, and a dropped run changes nothing by itself.
-
-The Publish job checks out the tag and fails unless the tag is `v` plus `CFBundleShortVersionString`. It then builds with `./build.sh` (Apple silicon only, not `UNIVERSAL=1`, as [Requirements](requirements.md) says), runs `npm test`, zips the app with `ditto -c -k --keepParent bin/SiteHop.app SiteHop-<version>.zip` (not `zip`, so the signature and extended attributes survive), and creates a GitHub release with that zip. The release notes give the zip's SHA-256 checksum, the **Open Anyway** step for the ad hoc signature, and the matching CHANGELOG section. A release is published at once, not as a draft or pre-release.
-
-If a run fails:
-
-- **Before the commit is pushed** (the version, tag, changelog or build step, or the tests): nothing was pushed. Fix the cause and run **Release** again.
-- **After the push, in the Publish job**: `main` already has the "Release X.Y.Z" commit and the tag, and **Unreleased** is empty, so running **Release** again fails. Open the failed run and choose **Re-run failed jobs**; the tag still exists, so don't delete it. The publish step is safe to repeat: if a release for the tag exists, it replaces the zip and the notes instead of failing.
-- **If the run is too old to re-run** (GitHub keeps re-runs for 30 days): delete any half-made release or draft on the Releases page, add an entry under **Unreleased**, and release the next version.
-- **If the code must change**: release a new version. The fix needs its own entry under **Unreleased**, or the workflow refuses to run.
-
-Developer ID signing and notarization can be added to this workflow in a later release, once there is a paid Apple Developer account.
+[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on a macOS 15 Apple silicon runner: it sets up Node.js 24, runs `./build.sh` and then `npm test`. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
 
 ## VS Code
 

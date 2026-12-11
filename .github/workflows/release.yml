@@ -2,6 +2,8 @@ name: Release
 
 # The Release button: Actions → Release → Run workflow, on main. It sets the version, moves the CHANGELOG entries
 # under it, builds and tests, commits "Release X.Y.Z" to main, tags it, and publishes the GitHub release.
+# If it fails before the push, nothing changed: fix the cause and run it again. If the Publish job fails after the
+# push, use "Re-run failed jobs" and keep the tag; running Release again would fail, since Unreleased is now empty.
 on:
   workflow_dispatch:
     inputs:

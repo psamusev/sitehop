@@ -2,20 +2,14 @@
 
 Send chosen websites through another country's VPN, and leave everything else on your normal connection. A macOS app for Chromium-based browsers.
 
-## Main idea
+Some websites only work from certain countries. The usual fix, switching your whole Mac to a VPN there, slows down everything else, changes the location every other site sees and clashes with a VPN you already keep on. SiteHop sends only the sites you list through another country's VPN:
 
-Some websites only work from certain countries: a streaming service shows "not available in your region", or a site answers with an error page. The usual fix is to switch your whole Mac to a VPN in that country. That slows down everything else, changes the location every other site sees, and has to be switched back afterwards. It also clashes with a VPN you already keep on, such as a work or privacy VPN.
+- **Per site, not per Mac.** Sites such as `example.com`, with their subdomains, go through the VPN you choose; every other site and every other app keep your normal connection and your existing VPN.
+- **Several VPNs at once.** Each VPN has its own list of sites, so some sites can leave through Germany and others through Japan at the same time.
+- **Simple setup.** Add the `.ovpn` or `.zip` file your VPN provider gives you, type the sites, and open your browser. No system settings, browser extensions or proxy configuration to touch.
+- **Keeps itself working.** SiteHop checks that each site opens through its VPN, switches to another server when one stops working, and checks again every 10 minutes.
 
-SiteHop sends only the sites you list through another country's VPN, and nothing else:
-
-- **Per site, not per Mac.** You list domains such as `example.com`. Those sites, and their subdomains, go through the VPN exit you choose; every other site and every other app keeps your normal connection and your existing VPN.
-- **Several exits at once.** Each VPN profile you import has its own list, so one group of sites can leave through, say, Germany and another through Japan, at the same time.
-- **Simple setup.** Import the `.ovpn` file or `.zip` your VPN provider gives you, type the domains, and click Launch. SiteHop starts the tunnels, checks that each listed site actually loads through them, and opens your browser with the rules. No system settings, browser extensions or proxy configuration to touch.
-- **Keeps itself working.** VPN servers come and go and some sites block particular servers. SiteHop tests each server, switches to one that works when a site stops loading, and checks again every 10 minutes while it runs.
-
-SiteHop works in Chromium-based browsers (Chrome, Edge, Opera and others), either in your usual browser profile or in a separate one with its own logins. It routes websites in the browser, not whole Mac apps.
-
-Under the hood, each VPN profile runs in its own [Gluetun](https://github.com/qdm12/gluetun) container with a local proxy, and the browser gets routing rules that send each listed domain to its profile's proxy. [How SiteHop works](docs/how-it-works.md) has the details.
+It runs in the menu bar and works in Chromium-based browsers (Chrome, Edge, Brave, Opera and others), in your usual browser profile or a separate one. Each VPN runs in its own [Gluetun](https://github.com/qdm12/gluetun) container, so it needs a Docker engine.
 
 ## Get started
 
@@ -28,13 +22,13 @@ You need:
 
 [Requirements](docs/requirements.md) has the full list and how to check each item.
 
-1. Download the SiteHop `.zip` from the latest release on the project's GitHub **Releases** page, unzip it, and move **SiteHop** to your Applications folder.
-2. Open SiteHop. Releases aren't signed with an Apple Developer ID yet, so macOS blocks the first open: go to **System Settings → Privacy & Security** and click **Open Anyway** next to the SiteHop message. Later opens work normally.
+1. Download the SiteHop `.zip` from the [latest release](https://github.com/psamusev/sitehop/releases/latest), unzip it, and move **SiteHop** to your Applications folder.
+2. Open SiteHop. The first time, macOS stops it from opening: go to **System Settings → Privacy & Security**, click **Open Anyway** next to the SiteHop message, and confirm. Later opens work normally.
 3. Click **Add VPN…** and choose your provider's `.ovpn` or `.zip`, then enter the username and password if the provider uses them.
 4. Add the sites that should use this VPN: type a domain or paste a link and press **Return**. SiteHop connects the VPN and shows ✓ next to each site that opens through it.
 5. Click **Open Chrome** (or the browser you chose in Settings). The listed sites now go through the VPN; everything else doesn't.
 
-Keep SiteHop running while you browse; quitting it stops the tunnels. [Using SiteHop](docs/usage.md) covers several VPNs, servers, browser modes and the automatic checks.
+Keep SiteHop running while you browse; quitting it disconnects the VPNs. [Using SiteHop](docs/usage.md) covers the rest, including how to uninstall.
 
 No release has been published yet. Until then, build the app yourself as described under [Contributing](#contributing).
 
@@ -49,17 +43,19 @@ npm test                         # end-to-end tests (Node.js 24+); no Docker or 
 
 ## Documentation
 
-| Page | What it covers |
-| --- | --- |
-| [Requirements](docs/requirements.md) | Everything SiteHop needs to run, and how to check it |
-| [Using SiteHop](docs/usage.md) | The window step by step: VPNs, sites, checks, servers, browsers, the 10-minute watch |
-| [How SiteHop works](docs/how-it-works.md) | Routing rules, from VPN profile to tunnel, server lists, data on your Mac |
-| [Command-line tools](docs/command-line.md) | Scripting and diagnosing tunnels without the window |
-| [Troubleshooting](docs/troubleshooting.md) | Sites that don't load, slow exits, comparing routes by hand |
-| [Development](docs/development.md) | Tools, project layout, build options, tests, editor and debugger setup |
-| [Roadmap](docs/roadmap.md) | What the first public release needs, planned work after it, and what is out of scope |
-| [Handoff for code agents](docs/handoff.md) | Current state, what is verified, rules to keep |
-| [Changelog](CHANGELOG.md) | What changed in each release |
+For users:
+
+- [Requirements](docs/requirements.md): what SiteHop needs, and how to check it
+- [Using SiteHop](docs/usage.md): VPNs, sites, the browser, Settings, uninstalling
+- [Troubleshooting](docs/troubleshooting.md): sites that don't open, VPNs that don't connect
+- [Changelog](CHANGELOG.md): what changed in each release
+
+For contributors:
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change
+- [Development](docs/development.md): building, testing, the command-line tools
+- [How SiteHop works](docs/how-it-works.md): routing, tunnels, servers, stored data
+- [Issues](https://github.com/psamusev/sitehop/issues): bugs and planned work, grouped into milestones
 
 ## License
 
