@@ -122,6 +122,16 @@ case "--import-profile":
         print("Imported \(name)")
     } catch { fail(error) }
 
+case "--set-credentials":
+    // --set-credentials <name>: the new username and password on stdin lines, as for --import-profile.
+    do {
+        guard arguments.count >= 2 else { throw SetupError("Usage: --set-credentials <profile> < credentials") }
+        let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+            .components(separatedBy: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\r")) }
+        try ProfileStore.setCredentials(arguments[1], user: input.first ?? "", password: input.count > 1 ? input[1] : "")
+        print("Changed the credentials of \(arguments[1])")
+    } catch { fail(error) }
+
 case "--rename-profile":
     // --rename-profile <name> <new name>: keeps the domains, port, credentials and servers.
     do {

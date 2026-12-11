@@ -72,6 +72,7 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     var onAdd: (() -> Void)?
     var onRemove: ((String) -> Void)?
     var onRename: ((String) -> Void)?
+    var onChangeCredentials: ((String) -> Void)?
     var onShowServers: ((String) -> Void)?
     var onSwitchServer: ((String) -> Void)?
     var onCheckSites: ((String) -> Void)?
@@ -193,12 +194,14 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
         onSelect?(items[table.selectedRow].name)
     }
 
-    /// Right-click: Rename…, Show Servers, Check Sites, Switch Server and Remove VPN… for the clicked VPN.
+    /// Right-click: Rename…, Change Username and Password…, Show Servers, Check Sites, Switch Server and Remove VPN… for the clicked VPN.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard items.indices.contains(table.clickedRow), enabled else { return }
         let name = items[table.clickedRow].name
-        for (title, action) in [("Rename…", #selector(renameClicked(_:))), ("Show Servers", #selector(serversClicked(_:)))] {
+        for (title, action) in [("Rename…", #selector(renameClicked(_:))),
+                                ("Change Username and Password…", #selector(credentialsClicked(_:))),
+                                ("Show Servers", #selector(serversClicked(_:)))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             item.representedObject = name
@@ -222,6 +225,7 @@ final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMen
     }
 
     @objc private func renameClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onRename?($0) } }
+    @objc private func credentialsClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onChangeCredentials?($0) } }
     @objc private func serversClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onShowServers?($0) } }
     @objc private func checkClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onCheckSites?($0) } }
     @objc private func switchClicked(_ sender: NSMenuItem) { (sender.representedObject as? String).map { onSwitchServer?($0) } }

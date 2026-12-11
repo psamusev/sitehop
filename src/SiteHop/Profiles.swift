@@ -321,6 +321,19 @@ enum ProfileStore {
         }
     }
 
+    /// `name`, or the first of “name 2”, “name 3”… that no VPN has, ignoring letter case.
+    static func freeName(_ name: String) -> String {
+        let taken = Set(names().map { $0.lowercased() })
+        guard taken.contains(name.lowercased()) else { return name }
+        var number = 2
+        while true {
+            let suffix = " \(number)"
+            let candidate = cleanName(String(name.prefix(60 - suffix.count)) + suffix)
+            if !taken.contains(candidate.lowercased()) { return candidate }
+            number += 1
+        }
+    }
+
     static func cleanName(_ text: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " ._-"))
         var name = String(text.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })
@@ -336,15 +349,54 @@ enum ProfileStore {
         }
     }
 
-    /// Saves a converted profile and its credentials, replacing a profile of the same name.
-    static func save(_ profile: ConvertedProfile, as name: String, user: String, password: String) throws {
-        guard name == cleanName(name) else { throw SetupError("Choose a profile name with letters, numbers, spaces, dots or dashes.") }
+    private static func checkCredentials(user: String, password: String, needed: Bool) throws {
         for value in [user, password] where value.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\0" }) {
             throw SetupError("The username and password can’t contain line breaks.")
         }
-        if profile.needsCredentials && (user.isEmpty || password.isEmpty) {
+        if needed && (user.isEmpty || password.isEmpty) {
             throw SetupError("This profile needs a username and password.")
         }
+    }
+
+    /// The username saved for a profile; empty when it has none.
+    static func user(of name: String) -> String {
+        let file = directory(for: name).appendingPathComponent("openvpn_user")
+        return ((try? String(contentsOf: file, encoding: .utf8)) ?? "").trimmingCharacters(in: .newlines)
+    }
+
+    /// Whether the profile's OpenVPN config asks for a username and password.
+    static func needsCredentials(_ name: String) -> Bool {
+        let file = configDirectory(for: name).appendingPathComponent(sourceConfigName)
+        return ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline)
+            .contains { $0.trimmingCharacters(in: .whitespaces).lowercased() == "auth-user-pass" }
+    }
+
+    /// Changes a profile's username and password. The files are rewritten in place, not replaced: Docker Desktop's file
+    /// sharing can keep serving a replaced file's or folder's old entry. Stop its tunnel first. Blocking.
+    static func setCredentials(_ name: String, user: String, password: String) throws {
+        guard names().contains(name) else { throw SetupError("There is no VPN “\(name)”.") }
+        try checkCredentials(user: user, password: password, needed: needsCredentials(name))
+        try TunnelLock.hold(name) {
+            for (file, value) in [("openvpn_user", user), ("openvpn_password", password)] {
+                let url = directory(for: name).appendingPathComponent(file)
+                let data = Data((value.isEmpty ? "" : value + "\n").utf8)
+                guard FileManager.default.fileExists(atPath: url.path) else { try writePrivate(data, to: url); continue }
+                do {
+                    let handle = try FileHandle(forWritingTo: url)
+                    defer { try? handle.close() }
+                    try handle.truncate(atOffset: 0)
+                    try handle.write(contentsOf: data)
+                } catch {
+                    throw SetupError("SiteHop couldn’t write \(file).")
+                }
+            }
+        }
+    }
+
+    /// Saves a converted profile and its credentials, replacing a profile of the same name.
+    static func save(_ profile: ConvertedProfile, as name: String, user: String, password: String) throws {
+        guard name == cleanName(name) else { throw SetupError("Choose a profile name with letters, numbers, spaces, dots or dashes.") }
+        try checkCredentials(user: user, password: password, needed: profile.needsCredentials)
 
         let manager = FileManager.default
         for folder in [dataDirectory, profilesDirectory] {

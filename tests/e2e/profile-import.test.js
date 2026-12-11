@@ -51,6 +51,21 @@ test('a plain .ovpn converts and imports with private files', (t) => {
 
   // Credentials are required when the profile asks for them.
   assert.equal(run(['--import-profile', path.join(plain, 'Frankfurt TCP.ovpn'), 'Other'], '').status, 1);
+
+  // Changing the credentials rewrites the same files, so a Docker engine sharing the folder sees the change.
+  const inode = (file) => fs.statSync(path.join(stored, file)).ino;
+  const before = [inode('openvpn_user'), inode('openvpn_password')];
+  result = run(['--set-credentials', 'Frankfurt TCP'], 'user4\npass4\n');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(stored, 'openvpn_user'), 'utf8'), 'user4\n');
+  assert.equal(fs.readFileSync(path.join(stored, 'openvpn_password'), 'utf8'), 'pass4\n');
+  assert.deepEqual([inode('openvpn_user'), inode('openvpn_password')], before);
+  for (const file of ['openvpn_user', 'openvpn_password']) assert.equal(mode(path.join(stored, file)), '600', file);
+  assert.equal(fs.readFileSync(path.join(stored, 'servers.json'), 'utf8'), '{"version":1,"servers":[]}');
+  // A profile that asks for credentials can't lose them, and an unknown profile is refused.
+  assert.equal(run(['--set-credentials', 'Frankfurt TCP'], '').status, 1);
+  assert.equal(fs.readFileSync(path.join(stored, 'openvpn_user'), 'utf8'), 'user4\n');
+  assert.equal(run(['--set-credentials', 'Nowhere'], 'u\np\n').status, 1);
 });
 
 test('zips: profile in a subfolder, a choice between profiles, no escape from the archive', (t) => {
