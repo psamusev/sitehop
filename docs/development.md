@@ -109,9 +109,7 @@ printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty in
 npm test
 ```
 
-`npm test` runs `node --test 'tests/e2e/*.test.js'`; either works. These are end-to-end tests: they run the built app's command-line tools as a user would, and evaluate the PAC it writes as JavaScript, the way the browser does. They use `bin/SiteHop.app`, or the executable in `SITEHOP_BIN`. Each test sets `SITEHOP_DATA_DIR` to its own temporary folder, so it never touches your real profiles. `SITEHOP_DOCKER` makes the app use that file as its `docker` command, and nothing else, instead of searching the `PATH` and the usual folders; every test sets it to a path that doesn't exist, so a test can never reach your real engine or its tunnels, and the Docker check tests point it at a fake script. None needs Docker, a VPN profile or the network beyond resolving `localhost`.
-
-The [command-line tools](#command-line-tools) are how to check real tunnels.
+`npm test` runs `node --test 'tests/e2e/*.test.js'`. The tests run the built app's command-line tools, `bin/SiteHop.app` or the executable in `SITEHOP_BIN`, and evaluate the PAC it writes the way the browser does. Each test gets its own data folder through `SITEHOP_DATA_DIR`, and `SITEHOP_DOCKER` points at a fake or missing `docker`, so no test touches your VPNs, your Docker engine or the network.
 
 ## Continuous integration
 
