@@ -10,7 +10,7 @@ VPN servers are sometimes slow. A ✗ that clears after **Check Again** was slow
 
 - Relaunch the browser from SiteHop: browsers read SiteHop's rules only when they start.
 - Turn off any browser extension that controls proxy settings, such as another VPN extension.
-- The page may load its videos or images from another domain. Add that domain as a site too.
+- The page may load parts of itself from another domain. Add that domain as a site too.
 - The site may place the VPN's server in another country than the one SiteHop shows. Try another server with **Switch Server**.
 
 ## "Couldn't connect."
@@ -40,7 +40,7 @@ SiteHop removes its tunnels when you stop them or quit. After a crash or force q
 For the technically minded: whether a site answers through the VPN and directly. In Terminal, with the VPN's local port from **Show Details**:
 
 ```sh
-url='https://video.example/'   # a site on the VPN's list
+url='https://example.com/'   # a site on the VPN's list
 curl --noproxy '' --proxy http://127.0.0.1:8888 -LsS -o /dev/null -w '%{http_code}\n' "$url"
 curl --noproxy '*' -LsS -o /dev/null -w '%{http_code}\n' "$url"
 docker ps --filter label=com.docker.compose.service=gluetun   # one container per connected VPN

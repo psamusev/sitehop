@@ -84,7 +84,7 @@ The app's executable is also a command-line tool for scripting and diagnosing tu
 ```sh
 exe='bin/SiteHop.app/Contents/MacOS/SiteHop'   # or /Applications/SiteHop.app/Contents/MacOS/SiteHop
 "$exe" --list-profiles                     # profiles with port and domain count; * marks the window's profile
-printf '%s\n' video.example example.com | "$exe" --set-domains 'Name'   # empty input turns the profile off
+printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty input turns the profile off
 "$exe" --print-profiles-pac                # the PAC the browser gets, for all profiles
 "$exe" --convert-profile ~/Downloads/vpn.zip [profile-in-zip]   # print the converted config, write nothing
 "$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines

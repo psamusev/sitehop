@@ -55,7 +55,7 @@ For contributors:
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change
 - [Development](docs/development.md): building, testing, the command-line tools
 - [How SiteHop works](docs/how-it-works.md): routing, tunnels, servers, stored data
-- [Roadmap](docs/roadmap.md): planned work and what is out of scope
+- [Issues](https://github.com/psamusev/sitehop/issues): bugs and planned work, grouped into milestones
 
 ## License
 

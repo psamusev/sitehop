@@ -12,7 +12,7 @@ For each profile with domains, SiteHop runs a [Gluetun](https://github.com/qdm12
 | Any other host | Browser → the Mac's normal route (`DIRECT`) |
 | Other Mac apps | The Mac's normal route |
 
-Matching is per request and on domain boundaries: `video.example` matches `www.video.example` but not `video.example.com` or `not-video.example`. A third-party request inside a listed page follows its own host's rule. When rules overlap, the longest matching domain wins; a domain listed in two profiles goes through the profile that comes first. A matching rule returns only the proxy, with no direct fallback, so a listed site doesn't quietly use the normal route while its tunnel is down.
+Matching is per request and on domain boundaries: `example.com` matches `www.example.com` but not `example.com.au` or `notexample.com`. A third-party request inside a listed page follows its own host's rule. When rules overlap, the longest matching domain wins; a domain listed in two profiles goes through the profile that comes first. A matching rule returns only the proxy, with no direct fallback, so a listed site doesn't quietly use the normal route while its tunnel is down.
 
 Browsers read the PAC once, at startup. The window remembers the routes it launched the browser with and compares them with the saved lists; when they differ, its button reads **Relaunch *browser***.
 

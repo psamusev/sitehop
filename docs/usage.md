@@ -22,7 +22,7 @@ To change a VPN's credentials, add its file again under the same name. Its sites
 
 ## Add sites
 
-Click the **Add a site** row, type a domain such as `example.com` or paste a link, and press **Return**. A site includes its subdomains, so `example.com` also covers `www.example.com` and `video.example.com`. Remove a site with its **−**, or select it and press **Delete**. Every change is saved at once, and a VPN with no sites is off.
+Click the **Add a site** row, type a domain such as `example.com` or paste a link, and press **Return**. A site includes its subdomains, so `example.com` also covers `www.example.com` and `shop.example.com`. Remove a site with its **−**, or select it and press **Delete**. Every change is saved at once, and a VPN with no sites is off.
 
 SiteHop checks each new site by loading it through the VPN and over your normal connection:
 
@@ -33,9 +33,9 @@ SiteHop checks each new site by loading it through the VPN and over your normal 
 | Spinner | It is being checked. |
 | – | Not checked yet, or the VPN isn't connected. |
 
-If a page opens but its videos or images don't, the site probably loads them from another domain. Add that domain as a site too.
+If a page opens but parts of it don't work, the site probably loads them from another domain. Add that domain as a site too.
 
-When two VPNs list overlapping sites, the more specific one wins: `video.example.com` on one VPN beats `example.com` on another. The same site on two VPNs goes through the one higher in the list, and its row says so.
+When two VPNs list overlapping sites, the more specific one wins: `shop.example.com` on one VPN beats `example.com` on another. The same site on two VPNs goes through the one higher in the list, and its row says so.
 
 ## Checks and servers
 
