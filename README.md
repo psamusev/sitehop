@@ -9,6 +9,8 @@ Some websites only work from certain countries. The usual fix, switching your wh
 - **Simple setup.** Add the `.ovpn` or `.zip` file your VPN provider gives you, type the sites, and open your browser. No system settings, browser extensions or proxy configuration to touch.
 - **Keeps itself working.** SiteHop checks that each site opens through its VPN, switches to another server when one stops working, and checks again every 10 minutes and whenever the network changes.
 
+![The SiteHop window: a VPN named Germany, connected through Frankfurt, with three sites that each show ✓](docs/images/window.png)
+
 It runs in the menu bar and works in Chromium-based browsers (Chrome, Edge, Brave, Opera and others), in your usual browser profile or a separate one. Each VPN runs in its own [Gluetun](https://github.com/qdm12/gluetun) container, so it needs a Docker engine.
 
 ## Get started
@@ -30,7 +32,9 @@ You need:
 
 Keep SiteHop running while you browse; quitting it disconnects the VPNs. [Using SiteHop](docs/usage.md) covers the rest, including how to uninstall.
 
-No release has been published yet. Until then, build the app yourself as described under [Contributing](#contributing).
+## Privacy
+
+SiteHop has no account, analytics or tracking. It contacts the sites on your lists to check them, ipinfo.io or api.ipify.org through each VPN to show where it leaves from, Docker Hub for the tunnel software, and GitHub to check for updates. [Privacy](docs/usage.md#privacy) has the details, and [SECURITY.md](SECURITY.md) explains how your credentials are stored and how to report a security problem.
 
 ## Contributing
 
@@ -49,14 +53,16 @@ For users:
 - [Using SiteHop](docs/usage.md): VPNs, sites, the browser, Settings, uninstalling
 - [Troubleshooting](docs/troubleshooting.md): sites that don't open, VPNs that don't connect
 - [Changelog](CHANGELOG.md): what changed in each release
+- [Security](SECURITY.md): reporting a vulnerability, how credentials are stored
 
 For contributors:
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change
 - [Development](docs/development.md): building, testing, the command-line tools
 - [How SiteHop works](docs/how-it-works.md): routing, tunnels, servers, stored data
+- [AGENTS.md](AGENTS.md): build, test and rules for coding agents
 - [Issues](https://github.com/psamusev/sitehop/issues): bugs and planned work, grouped into milestones
 
 ## License
 
-SiteHop is released under the [MIT License](LICENSE).
+SiteHop is released under the [MIT License](LICENSE). It isn't affiliated with any VPN provider, or with Docker or Gluetun.
