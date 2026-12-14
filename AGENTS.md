@@ -18,4 +18,4 @@ Run both before you finish a change. The tests drive the app's command-line tool
 - **Listeners stay on loopback.** Every local listener binds to `127.0.0.1`.
 - **Leave the system alone.** Don't change the Mac's proxy settings, the primary VPN or the browser's usual profile folder.
 - **Don't touch a real Docker engine or VPN from tests.** Only the fake `docker` in the tests.
-- **Keep the docs in step.** Update the docs a change affects and add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
+- **Keep the docs in step.** Update the docs a change affects. When it changes the released app (behaviour, the command-line tools or what ships in the bundle), add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md); changes only to docs, tests or CI get none.

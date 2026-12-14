@@ -13,6 +13,10 @@ Some websites only work from certain countries. The usual fix, switching your wh
 
 It runs in the menu bar and works in Chromium-based browsers (Chrome, Edge, Brave, Opera and others), in your usual browser profile or a separate one. Each VPN runs in its own [Gluetun](https://github.com/qdm12/gluetun) container, so it needs a Docker engine.
 
+## Why SiteHop
+
+A regular VPN app or OpenVPN client moves your whole Mac, usually to one country at a time, and often can't run alongside a VPN you already use. VPN browser extensions tie you to one provider and location, and some ask to read every site you open. SiteHop moves only the sites you list, through several countries at once, with compatible OpenVPN files from your provider. It also checks that each site actually opens through its VPN, and tries another server when a VPN is connected but the site still refuses it. In exchange it needs Docker and a Chromium-based browser. [SiteHop compared with other options](docs/comparison.md) has the details, including when another tool suits you better.
+
 ## Get started
 
 You need:
@@ -50,6 +54,7 @@ npm test                         # end-to-end tests (Node.js 24+); no Docker or 
 For users:
 
 - [Requirements](docs/requirements.md): what SiteHop needs, and how to check it
+- [Comparison](docs/comparison.md): SiteHop compared with VPN apps, OpenVPN clients and browser extensions
 - [Using SiteHop](docs/usage.md): VPNs, sites, the browser, Settings, uninstalling
 - [Troubleshooting](docs/troubleshooting.md): sites that don't open, VPNs that don't connect
 - [Changelog](CHANGELOG.md): what changed in each release
