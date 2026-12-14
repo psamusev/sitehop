@@ -15,7 +15,7 @@ It runs in the menu bar and works in Chromium-based browsers (Chrome, Edge, Brav
 
 ## Why SiteHop
 
-A regular VPN app or OpenVPN client moves your whole Mac, usually to one country at a time, and often can't run alongside a VPN you already use. VPN browser extensions tie you to one provider and can usually see every page you open. SiteHop moves only the sites you list, through several countries at once, with your provider's own OpenVPN files. In exchange it needs Docker and a Chromium-based browser. [SiteHop compared with other options](docs/comparison.md) has the details, including when another tool suits you better.
+A regular VPN app or OpenVPN client moves your whole Mac, usually to one country at a time, and often can't run alongside a VPN you already use. VPN browser extensions tie you to one provider and location, and some ask to read every site you open. SiteHop moves only the sites you list, through several countries at once, with compatible OpenVPN files from your provider. It also checks that each site actually opens through its VPN, and tries another server when a VPN is connected but the site still refuses it. In exchange it needs Docker and a Chromium-based browser. [SiteHop compared with other options](docs/comparison.md) has the details, including when another tool suits you better.
 
 ## Get started
 
