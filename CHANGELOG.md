@@ -4,6 +4,10 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- Adding a site no longer checks the sites that already have results again, also when the new site makes SiteHop switch servers. A server that has just passed a switch or **Test All Servers** isn't checked a second time.
+
 ## [1.0.0] - 2026-12-11
 
 ### Added

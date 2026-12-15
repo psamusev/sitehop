@@ -217,18 +217,15 @@ func stopGluetunLocked(profile: String) throws {
 }
 
 /// Starts the tunnel on one server, checks the domains through it, and records the result. Blocking.
-/// With `onlyUnchecked`, only domains without a recent result on this server are checked, and a server that has a recent
-/// result for every domain isn't started at all; its stored result is returned. The result of a test that checked
+/// Domains whose stored result is reused (`reusing`) aren't checked, and a server that needs no check isn't started at all;
+/// its stored result is returned. The result of a test that checked
 /// only some domains still describes the whole list through the per-domain results.
 @discardableResult
-func testServer(profile: String, address: String, domains: [String], onlyUnchecked: Bool = false,
+func testServer(profile: String, address: String, domains: [String], reusing: ReusedResults = .none,
                 downloadProgress: ((String) -> Void)? = nil) -> PoolServer? {
-    var toCheck = domains
-    if onlyUnchecked, let stored = Pool.load(profile).servers.first(where: { $0.address == address }) {
-        // A server whose tunnel didn't start has no trustworthy results: everything is checked again.
-        toCheck = stored.error != nil ? domains : stored.unchecked(in: domains, recent: true)
-        if toCheck.isEmpty { return stored }
-    }
+    let stored = reusing == .none ? nil : Pool.load(profile).servers.first { $0.address == address }
+    let toCheck = sitesToTest(domains, on: stored, reusing: reusing)
+    if toCheck.isEmpty, let stored { return stored }
     var failed: [String] = []
     var failure: String?
     // Held across start and check, so no other process moves the tunnel to another server mid-check.
@@ -259,14 +256,14 @@ func testServer(profile: String, address: String, domains: [String], onlyUncheck
 /// Tests servers in order and returns the first that loads every domain. Blocking.
 /// `shouldStop` lets the caller abandon the run; `progress` sees each server before and after its test.
 func runServerTests(profile: String, addresses: [String], domains: [String], stopAtFirstPass: Bool,
-                 onlyUnchecked: Bool = false,
+                 reusing: ReusedResults = .none,
                  shouldStop: () -> Bool = { false }, downloadProgress: ((String) -> Void)? = nil,
                  progress: (_ index: Int, _ address: String, _ result: PoolServer?) -> Void) -> PoolServer? {
     var passed: PoolServer?
     for (index, address) in addresses.enumerated() {
         if shouldStop() { break }
         progress(index, address, nil)
-        let result = testServer(profile: profile, address: address, domains: domains, onlyUnchecked: onlyUnchecked,
+        let result = testServer(profile: profile, address: address, domains: domains, reusing: reusing,
                                 downloadProgress: downloadProgress)
         progress(index, address, result)
         if let result, result.reachable(for: domains) == true {

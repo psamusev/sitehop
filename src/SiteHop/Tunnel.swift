@@ -71,7 +71,7 @@ final class Tunnel {
     /// Tests servers on the tunnel's queue, then leaves the tunnel on the first that passed, or the best ticked one.
     /// `progress` and `completion` run on the main thread. Starting or stopping the tunnel abandons the run.
     func testServers(_ addresses: [String], domains: [String], stopAtFirstPass: Bool, tickReachable: Bool,
-                     onlyUnchecked: Bool = false,
+                     reusing: ReusedResults = .none,
                      progress: @escaping (_ index: Int, _ address: String, _ result: PoolServer?) -> Void,
                      completion: @escaping (_ passed: PoolServer?, _ failure: String?) -> Void) {
         generation += 1
@@ -84,7 +84,7 @@ final class Tunnel {
         queue.async {
             let stale = { DispatchQueue.main.sync { current != self.generation } }
             let passed = runServerTests(profile: profile, addresses: addresses, domains: domains,
-                                        stopAtFirstPass: stopAtFirstPass, onlyUnchecked: onlyUnchecked, shouldStop: stale,
+                                        stopAtFirstPass: stopAtFirstPass, reusing: reusing, shouldStop: stale,
                                         downloadProgress: report) { index, address, result in
                 DispatchQueue.main.async { if current == self.generation { progress(index, address, result) } }
             }
