@@ -9,10 +9,11 @@ Everything in [Requirements](requirements.md), plus:
 | Tool | Why | Install | Check |
 | --- | --- | --- | --- |
 | Xcode Command Line Tools with Swift 5.7 or later | `swiftc` compiles the app; `codesign` signs it. The full Xcode app also works but isn't needed | `xcode-select --install` | `swiftc --version` |
-| Node.js 24 or later | Runs the end-to-end tests with its built-in test runner; nothing to install with npm. Not needed to build | [nodejs.org](https://nodejs.org/) or `brew install node` | `node --version` |
+| Node.js 24 or later | Runs the end-to-end tests with its built-in test runner; nothing to install with npm. Not needed to build or for the unit tests | [nodejs.org](https://nodejs.org/) or `brew install node` | `node --version` |
+| Swift Testing | Runs the unit tests (`npm run test:unit`). Included in the Command Line Tools and in Xcode 16 or later; XCTest isn't used | Part of the tools above | `swift test --help` |
 | [VS Code](https://code.visualstudio.com/) with the Swift and LLDB DAP extensions (optional) | Editing with completion, the build, test and run tasks, and debugging. `Package.swift` needs Swift 5.9 or later | [code.visualstudio.com](https://code.visualstudio.com/) | `code --version` |
 
-There is no Xcode project or third-party dependency: the app is a set of Swift files built with Apple's frameworks into one module. `Package.swift` exists only so editors can index the sources. Tested with Swift 6.4 and Node.js 24.
+There is no Xcode project or third-party dependency: the app is a set of Swift files built with Apple's frameworks into one module. `Package.swift` lets editors index the sources and builds the unit tests; it doesn't build the app. Tested with Swift 6.4 and Node.js 24.
 
 ## Run from source
 
@@ -34,10 +35,12 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [src/Info.plist](../src/Info.plist) | Bundle name, identifier, icon, and version |
 | [src/AppIcon.png](../src/AppIcon.png) and [src/AppIcon.icns](../src/AppIcon.icns) | Icon artwork and macOS bundle icon |
 | [tests/e2e/](../tests/e2e/) | End-to-end tests that run the built app, written as ES modules for Node's test runner (see [Test](#test)) |
-| [package.json](../package.json) | Declares the minimum Node.js version and the `npm test` script. The tests have no npm dependencies |
+| [tests/unit/](../tests/unit/) | Unit tests with Swift Testing for the check, server switch and ranking decisions (see [Test](#test)) |
+| [tests/run-unit.sh](../tests/run-unit.sh) | Runs the unit tests: `swift test`, with the Command Line Tools' plugin folder named when they are the active developer folder |
+| [package.json](../package.json) | Declares the minimum Node.js version and the `npm test`, `npm run test:unit` and `npm run test:intel` scripts. The tests have no npm dependencies |
 | [.github/workflows/](../.github/workflows/) | GitHub Actions: `tests.yml` and `release.yml` (see [Continuous integration](#continuous-integration)) |
 | [build.sh](../build.sh) | Compiles, bundles, and ad hoc signs the app |
-| [Package.swift](../Package.swift) | For editors only: tells SourceKit-LSP that `src/SiteHop` is one module. `build.sh` remains the build |
+| [Package.swift](../Package.swift) | Tells SourceKit-LSP that `src/SiteHop` is one module, and defines the unit test target. `build.sh` remains the build |
 | [.vscode/](../.vscode/) | VS Code tasks, debug configurations and recommended extensions (see [VS Code](#vs-code)) |
 | `bin/SiteHop.app` | Runnable build |
 
@@ -45,6 +48,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | --- | --- |
 | [main.swift](../src/SiteHop/main.swift) | [Command-line tools](#command-line-tools), and the app start when there are no arguments, which hands over to a SiteHop that already runs |
 | [LauncherWindow.swift](../src/SiteHop/LauncherWindow.swift) | The window and the app's menus: VPNs, sites, per-profile runs, checks, server switching, the 10-minute watch, reconnecting after a network change or sleep, browser launch, quitting |
+| [CheckDecisions.swift](../src/SiteHop/CheckDecisions.swift) | What a check covers, whether a failure starts a server switch, what the 10-minute watch does and which servers a switch tries: plain functions the window calls, covered by unit tests |
 | [Network.swift](../src/SiteHop/Network.swift) | Following the network with `NWPathMonitor` |
 | [StatusMenu.swift](../src/SiteHop/StatusMenu.swift) | The menu bar icon and its menu |
 | [Updates.swift](../src/SiteHop/Updates.swift) | Check for Updates and the automatic checks |
@@ -58,7 +62,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [Profiles.swift](../src/SiteHop/Profiles.swift) | OpenVPN profile conversion, `.zip` unpacking, profile storage |
 | [Settings.swift](../src/SiteHop/Settings.swift) | Per-profile domains and port |
 | [Storage.swift](../src/SiteHop/Storage.swift) | Reading and writing `settings.json` and `servers.json`: format version, atomic writes, moving aside unreadable files |
-| [ServerPool.swift](../src/SiteHop/ServerPool.swift) | DNS resolution, server lists, ranking, the runtime `profile.conf` |
+| [ServerPool.swift](../src/SiteHop/ServerPool.swift) | DNS resolution, server lists, ranking and choosing, the runtime `profile.conf` |
 | [Gluetun.swift](../src/SiteHop/Gluetun.swift) | Compose projects, per-profile lock, start, stop, server tests |
 | [Tunnel.swift](../src/SiteHop/Tunnel.swift) | One profile's tunnel state for the window |
 | [DomainCheck.swift](../src/SiteHop/DomainCheck.swift) | Loading domains through a tunnel and directly, and the exit lookup |
@@ -108,14 +112,17 @@ printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty in
 ## Test
 
 ```sh
-npm test
+npm test               # end-to-end tests
+npm run test:unit      # unit tests
 ```
 
 `npm test` runs `node --test 'tests/e2e/*.test.js'`. The tests run the built app's command-line tools, `bin/SiteHop.app` or the executable in `SITEHOP_BIN`, and evaluate the PAC it writes the way the browser does. Each test gets its own data folder through `SITEHOP_DATA_DIR`, and `SITEHOP_DOCKER` points at a fake or missing `docker`, so no test touches your VPNs, your Docker engine or the network.
 
+`npm run test:unit` runs [tests/run-unit.sh](../tests/run-unit.sh), which runs `swift test` on the tests in [tests/unit/](../tests/unit/). They use Swift Testing (`import Testing`), which the Command Line Tools include; XCTest needs the full Xcode app, so it isn't used. They call the decision functions in [CheckDecisions.swift](../src/SiteHop/CheckDecisions.swift) and the ranking in [ServerPool.swift](../src/SiteHop/ServerPool.swift) directly, with made-up servers at `203.0.113.x`: no Docker, network, VPN or data folder. With only the Command Line Tools, plain `swift test` fails with "plugin for module 'TestingMacros' not found", so the script names the plugin folder under `xcode-select -p`; with full Xcode that folder isn't there and it runs plain `swift test`. The tests import the app's module with `@testable import SiteHop`; importing doesn't start the app. They don't need `./build.sh`, and put their build in `.build/`, which git ignores.
+
 ## Continuous integration
 
-[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on a macOS 15 Apple silicon runner: it sets up Node.js 24, builds and tests the Apple silicon app, then builds the Intel app and runs the tests on it through Rosetta. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
+[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on GitHub's `xcode-27` runner (macOS 27, Apple silicon), with the Command Line Tools instead of Xcode (`DEVELOPER_DIR`), so it builds and tests as on a Mac without Xcode. Three jobs run side by side: the Apple silicon app with the end-to-end tests, the Intel app with the same tests through Rosetta, and the unit tests. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
 
 ## VS Code
 
@@ -124,7 +131,7 @@ Open the project folder in VS Code and install the recommended extensions when a
 | Action | How |
 | --- | --- |
 | Build | **⇧⌘B** runs the **Build** task (`./build.sh`). **Build (debug)** and **Build (Intel)** are under **Tasks: Run Build Task**. Compiler errors appear in the Problems panel |
-| Test | **Tasks: Run Test Task** builds, then runs `npm test` |
+| Test | **Tasks: Run Test Task** builds, then runs `npm test`. `npm run test:unit` runs the unit tests |
 | Run | The **Open SiteHop** task builds, quits a running SiteHop (which stops its tunnels), and opens the new build |
 | Debug the window | **Run and Debug** → **Debug SiteHop window** (F5) makes a debug build and starts the app under the debugger, so breakpoints in any file work |
 | Debug a command | **Debug SiteHop command** asks which command-line tool to run, for the profile selected in the window |

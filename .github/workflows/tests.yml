@@ -14,11 +14,25 @@ concurrency:
 permissions:
   contents: read
 
+# Three jobs side by side: none needs another's build, and one that fails doesn't stop the others.
 jobs:
   test:
-    name: Build and test
-    runs-on: macos-15 # Apple silicon, like the release build
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Apple silicon
+            run: ./build.sh && npm test
+          - name: Intel through Rosetta
+            run: ARCH=x86_64 ./build.sh && npm run test:intel
+          - name: Unit tests
+            run: npm run test:unit
+    runs-on: xcode-27 # macOS 27 on Apple silicon
     timeout-minutes: 20
+    env:
+      # The Command Line Tools instead of the runner's Xcode, as in local development.
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,11 +40,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Build for Apple silicon
-        run: ./build.sh
-      - name: Test
-        run: npm test
-      - name: Build for Intel
-        run: ARCH=x86_64 ./build.sh
-      - name: Test the Intel build through Rosetta
-        run: npm run test:intel
+      - name: Show the tools
+        run: xcode-select -p && swift --version
+      - name: Build and test
+        run: ${{ matrix.run }}
