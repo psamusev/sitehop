@@ -159,7 +159,9 @@ final class ServersPane: NSObject, NSTableViewDataSource, NSTableViewDelegate {
                 parts.append("✗ \(failed.joined(separator: ", ")) failed · \(when)")
                 if !missing.isEmpty { parts.append("\(Self.names(missing)) not tested yet") }
             } else if missing.isEmpty && !domains.isEmpty {
-                parts.append("✓ Every site loads · \(when)")
+                let unclear = server.unclear(in: domains)
+                parts.append(unclear.isEmpty ? "✓ Every site loads · \(when)"
+                    : "✓ No site fails · error from every server: \(Self.names(unclear)) · \(when)")
             } else if missing.count == domains.count {
                 parts.append("Not tested with this list · \(when)")
             } else {

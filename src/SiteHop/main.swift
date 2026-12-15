@@ -203,6 +203,7 @@ case "--test-servers":
         let domains = Settings.load(profile).domains
         guard !domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
         let addresses = try Pool.refresh(profile).servers.map(\.address)
+        let before = Pool.load(profile).current
         let passed = runServerTests(profile: profile, addresses: addresses, domains: domains, stopAtFirstPass: false,
                                    downloadProgress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) { index, address, result in
             guard let result else { return }
@@ -211,7 +212,8 @@ case "--test-servers":
             print("\(index + 1)/\(addresses.count) \(address)  \(outcome)")
         }
         let count = try tickReachableServers(profile: profile, domains: domains)
-        try startGluetun(profile: profile, address: passed?.address,
+        let next = serverAfterTest(Pool.load(profile), passed: passed?.address, before: before, domains: domains)
+        try startGluetun(profile: profile, address: next,
                          progress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
         print(count == 0 ? "No server loads every domain; ticks unchanged." : "\(count) servers ticked; using \(Pool.load(profile).current ?? "?")")
     } catch { fail(error) }
@@ -236,18 +238,16 @@ case "--check-domains":
         let settings = Settings.load(profile)
         guard !settings.domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
         let done = DispatchSemaphore(value: 0)
-        var allPassed = false
-        var failedDomains: [String] = []
-        checkDomains(settings.domains, port: settings.port) { report in
-            print(([report.summary] + report.lines).joined(separator: "\n"))
-            allPassed = report.failed.isEmpty
-            failedDomains = report.failed
+        var report = DomainReport(lines: [], summary: "", failed: [])
+        checkDomains(settings.domains, port: settings.port) {
+            report = $0
             done.signal()
         }
         done.wait()
-        // Results are stored only when the tunnel answered: a domain passed, or the exit address could be fetched.
+        print(([report.summary] + report.lines).joined(separator: "\n"))
+        // Results are stored only when the tunnel answered: a domain passed or refused, or the exit address could be fetched.
         // With the tunnel stopped every domain fails, and that says nothing about the server.
-        var answered = failedDomains.count < settings.domains.count
+        var answered = report.failed.count < settings.domains.count || !report.refused.isEmpty
         if !answered {
             let exitDone = DispatchSemaphore(value: 0)
             fetchExit(port: settings.port) { answered = $0 != nil; exitDone.signal() }
@@ -256,12 +256,16 @@ case "--check-domains":
         if answered {
             if FileManager.default.fileExists(atPath: Pool.url(profile).path) { try? Pool.update(profile) { pool in
                 guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
-                pool.servers[index].record(domains: settings.domains, failed: failedDomains)
+                pool.record(at: index, domains: settings.domains, failed: report.failed, refused: report.refused)
             } }
         } else {
             FileHandle.standardError.write(Data("The tunnel of “\(profile)” doesn’t answer, so the results weren’t saved. Start it with --check-backend.\n".utf8))
         }
-        exit(allPassed ? 0 : 1)
+        let unclear = Set(answered ? Pool.load(profile).currentServer?.unclear(in: settings.domains) ?? [] : [])
+        if !unclear.isEmpty {
+            print("Every server tried gets a refusal from \(unclear.sorted().joined(separator: ", ")), so it doesn’t count as failing. Try it in the browser.")
+        }
+        exit(report.failed.allSatisfy(unclear.contains) ? 0 : 1)
     } catch { fail(error) }
 
 case "--exit":

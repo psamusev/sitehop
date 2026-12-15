@@ -6,6 +6,10 @@ What to do when a site doesn't open, a VPN doesn't connect, or the first start d
 
 VPN servers are sometimes slow. A ✗ that clears after **Check Again** was slowness, not a fault. A ✗ that stays, while the site opens over your normal connection, means the site doesn't open through this VPN's servers: SiteHop has already tried up to 5 of them. **Test All Servers** in Settings → Advanced tries every one; a VPN in another city or from another provider may work where these don't.
 
+## A site shows ?
+
+It answered with an error, such as 403, on every server SiteHop tried. Open it in the browser from SiteHop. If it works, or the pages that need it do, there is nothing to fix: its home page just has nothing to show. If it doesn't, the site probably blocks this VPN's servers; a VPN from another provider may work.
+
 ## A site shows ✓ but doesn't work in the browser
 
 - Relaunch the browser from SiteHop: browsers read SiteHop's rules only when they start.

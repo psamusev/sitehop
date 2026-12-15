@@ -172,3 +172,77 @@ private let sites = ["video.example", "files.example"]
         #expect(addresses(Pool.alternatives(pool, domains: sites)) == ["203.0.113.1", "203.0.113.2"])
     }
 }
+
+/// A site that refuses every server (403) is unclear rather than failing.
+@Suite struct UnclearSitesTests {
+    private let site = ["files.example"]
+
+    private func settled(_ servers: [PoolServer]) -> ServerPool {
+        var pool = makePool(servers, current: 1)
+        pool.settleUnclearSites()
+        return pool
+    }
+
+    private func unclear(_ servers: [PoolServer]) -> Bool { settled(servers).servers[0].unclear(in: site) == site }
+
+    @Test func aSiteThatRefusesEveryTickedServerIsUnclearAndCountsAgainstNone() {
+        let pool = settled([makeServer(1, refused: site), makeServer(2, refused: site), makeServer(3, enabled: false)])
+        for server in pool.servers.prefix(2) {
+            #expect(server.unclear(in: site) == site)
+            #expect(server.failed(in: site).isEmpty)
+            #expect(server.reachable(for: site) == true)
+            #expect(server.withoutRecentPass(in: site).isEmpty)
+        }
+    }
+
+    @Test func aRefusalIsAFailureUntilTheOtherServersAreTried() {
+        let pool = settled([makeServer(1, refused: site), makeServer(2)])
+        #expect(pool.servers[0].failed(in: site) == site)
+        #expect(pool.servers[0].reachable(for: site) == false)
+    }
+
+    @Test func asManyServersAsASwitchCoversAreEnough() {
+        let untried = (10...12).map { makeServer($0) }
+        #expect(!unclear((1...5).map { makeServer($0, refused: site) } + untried))
+        #expect(unclear((1...6).map { makeServer($0, refused: site) } + untried))
+    }
+
+    @Test func aSiteThatOpensOnOneServerIsBlockedOnTheOthers() {
+        #expect(!unclear([makeServer(1, refused: site), makeServer(2, passed: site)]))
+    }
+
+    @Test func anotherKindOfFailureIsNotARefusal() {
+        #expect(!unclear([makeServer(1, refused: site), makeServer(2, failed: site)]))
+        #expect(!unclear([makeServer(1, failed: site), makeServer(2, failed: site)]))
+    }
+
+    @Test func aServerWhoseTunnelDidNotStartCountsAsTried() {
+        #expect(unclear([makeServer(1, refused: site), makeServer(2, error: "no tunnel")]))
+    }
+
+    @Test func anUnclearSiteStaysSoWhenAServerIsAddedOrRefusesItAgain() {
+        var pool = settled([makeServer(1, refused: site), makeServer(2, refused: site)])
+        pool.servers.append(makeServer(3))
+        pool.settleUnclearSites()
+        #expect(pool.servers[0].unclear(in: site) == site)
+        // The result of a test is used before the sites are settled, so a switch for another site can choose this server.
+        pool.record(at: 2, domains: site, failed: site, refused: ["files.example": 403])
+        #expect(pool.servers[2].reachable(for: site) == true)
+    }
+
+    @Test func anUnclearSiteThatOpensSomewhereFailsOnTheOthersAgain() {
+        var pool = settled([makeServer(1, refused: site), makeServer(2, refused: site)])
+        pool.record(at: 1, domains: site, failed: [], refused: [:])
+        pool.settleUnclearSites()
+        #expect(pool.servers[0].failed(in: site) == site)
+        #expect(pool.servers[1].reachable(for: site) == true)
+    }
+
+    @Test func anUnclearSiteThatStopsAnsweringFails() {
+        var pool = settled([makeServer(1, refused: site), makeServer(2, refused: site)])
+        pool.record(at: 0, domains: site, failed: site, refused: [:])
+        pool.settleUnclearSites()
+        #expect(pool.servers[0].failed(in: site) == site)
+        #expect(pool.servers[1].unclear(in: site) == site)
+    }
+}

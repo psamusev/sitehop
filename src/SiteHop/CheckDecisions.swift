@@ -2,6 +2,26 @@ import Foundation
 
 // The decisions behind the window's checks, server switches and 10-minute watch, apart from the window so they can be tested.
 
+/// What a site's answer at its home page says.
+enum SiteAnswer: Equatable {
+    /// The site was reached. Hosts that only serve files or an API often have nothing at `/`, so "not found" counts too.
+    case reached
+    /// The site answered but refused. It may block the VPN's address or just have nothing to show at `/`; one server
+    /// alone can't tell, so servers are compared (`ServerPool.settleUnclearSites`).
+    case refused
+    case failed
+}
+
+func siteAnswer(status: Int) -> SiteAnswer {
+    switch status {
+    case 200..<400, 404, 405, 410: return .reached
+    // "Unavailable for legal reasons": blocked in the server's country.
+    case 451: return .failed
+    case 400..<500: return .refused
+    default: return .failed
+    }
+}
+
 /// Which sites a check in the window covers.
 enum CheckScope {
     /// Every site: Check Again, a tunnel start and the 10-minute watch.
@@ -85,6 +105,13 @@ func watchAction(state: Tunnel.State, checking: Bool, serverTesting: Bool) -> Wa
     case .failed: return .restart
     default: return .nothing
     }
+}
+
+/// The server to use after a test of several: the one that passed; otherwise the one used before, if it is ticked and opens
+/// every site as far as anyone can tell. Nil leaves the choice to `Pool.choose`.
+func serverAfterTest(_ pool: ServerPool, passed: String?, before: String?, domains: [String]) -> String? {
+    if let passed { return passed }
+    return pool.servers.first { $0.address == before && $0.enabled && $0.reachable(for: domains) == true }?.address
 }
 
 /// The servers a switch tries, best first: the ticked ones other than the current, at most `serversTriedPerSwitch`.

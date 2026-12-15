@@ -68,7 +68,8 @@ final class Tunnel {
         }
     }
 
-    /// Tests servers on the tunnel's queue, then leaves the tunnel on the first that passed, or the best ticked one.
+    /// Tests servers on the tunnel's queue, then leaves the tunnel on the first that passed, the one used before
+    /// if it does as well as any, or the best ticked one.
     /// `progress` and `completion` run on the main thread. Starting or stopping the tunnel abandons the run.
     func testServers(_ addresses: [String], domains: [String], stopAtFirstPass: Bool, tickReachable: Bool,
                      reusing: ReusedResults = .none,
@@ -83,6 +84,7 @@ final class Tunnel {
         let report = noteReporter(current)
         queue.async {
             let stale = { DispatchQueue.main.sync { current != self.generation } }
+            let before = Pool.load(profile).current
             let passed = runServerTests(profile: profile, addresses: addresses, domains: domains,
                                         stopAtFirstPass: stopAtFirstPass, reusing: reusing, shouldStop: stale,
                                         downloadProgress: report) { index, address, result in
@@ -90,8 +92,9 @@ final class Tunnel {
             }
             if stale() { return }
             if tickReachable { _ = try? tickReachableServers(profile: profile, domains: domains) }
+            let next = serverAfterTest(Pool.load(profile), passed: passed?.address, before: before, domains: domains)
             var failure: String?
-            do { try startGluetun(profile: profile, address: passed?.address, progress: report) } catch { failure = error.localizedDescription }
+            do { try startGluetun(profile: profile, address: next, progress: report) } catch { failure = error.localizedDescription }
             DispatchQueue.main.async {
                 guard current == self.generation else { return }
                 self.settle(failure)

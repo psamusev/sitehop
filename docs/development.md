@@ -107,7 +107,7 @@ printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty in
 "$exe" --clean-up-tunnels                  # remove sitehop-… tunnels no profile with domains owns; needs the engine running
 ```
 
-`--check-domains` exits with status 1 if a domain fails through the tunnel. `--check-backend`, `--test-servers` and `--stop-backend` exit with status 1 when `docker` or its Compose plugin is missing. Other flags exist only for the tests, such as `--quit-plan`, `--overall-state` and `--check-release`; [main.swift](../src/SiteHop/main.swift) lists them all.
+`--check-domains` exits with status 1 if a domain fails through the tunnel; one that refuses every server tried doesn't count. `--check-backend`, `--test-servers` and `--stop-backend` exit with status 1 when `docker` or its Compose plugin is missing. Other flags exist only for the tests, such as `--quit-plan`, `--overall-state` and `--check-release`; [main.swift](../src/SiteHop/main.swift) lists them all.
 
 ## Test
 

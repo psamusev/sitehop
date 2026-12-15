@@ -6,6 +6,34 @@ private let sites = ["video.example", "files.example", "cdn.example"]
 
 private let yesterday = Date().addingTimeInterval(-recentResultLifetime - 60)
 
+@Suite struct SiteAnswerTests {
+    @Test func whatEachStatusMeans() {
+        for status in [200, 204, 301, 302, 399, 404, 405, 410] { #expect(siteAnswer(status: status) == .reached, "\(status)") }
+        for status in [400, 401, 403, 421, 429] { #expect(siteAnswer(status: status) == .refused, "\(status)") }
+        for status in [0, 451, 500, 502, 503] { #expect(siteAnswer(status: status) == .failed, "\(status)") }
+    }
+}
+
+@Suite struct ServerAfterTestTests {
+    private let sites = ["video.example"]
+    private func next(_ servers: [PoolServer], passed: String? = nil) -> String? {
+        serverAfterTest(makePool(servers, current: 2), passed: passed, before: "203.0.113.1", domains: sites)
+    }
+
+    @Test func theServerThatPassedIsUsed() {
+        #expect(next([makeServer(1, passed: sites), makeServer(2, passed: sites)], passed: "203.0.113.2") == "203.0.113.2")
+    }
+
+    @Test func withoutOneTheServerUsedBeforeIsKeptWhenNoSiteFailsOnIt() {
+        #expect(next([makeServer(1, passed: sites), makeServer(2)]) == "203.0.113.1")
+    }
+
+    @Test func aServerThatFailsOrIsUntickedIsNotKept() {
+        #expect(next([makeServer(1, failed: sites), makeServer(2)]) == nil)
+        #expect(next([makeServer(1, enabled: false, passed: sites), makeServer(2)]) == nil)
+    }
+}
+
 @Suite struct SitesToCheckTests {
     @Test func aFullCheckCoversEverySiteAndIgnoresResults() {
         var read = false
