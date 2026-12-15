@@ -122,7 +122,7 @@ npm run test:unit      # unit tests
 
 ## Continuous integration
 
-[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on GitHub's `xcode-27` runner (macOS 27, Apple silicon), with the Command Line Tools instead of Xcode (`DEVELOPER_DIR`), so it builds and tests as on a Mac without Xcode. It sets up Node.js 24, builds and tests the Apple silicon app, runs the unit tests, then builds the Intel app and runs the tests on it through Rosetta. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
+[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on GitHub's `xcode-27` runner (macOS 27, Apple silicon), with the Command Line Tools instead of Xcode (`DEVELOPER_DIR`), so it builds and tests as on a Mac without Xcode. Three jobs run side by side: the Apple silicon app with the end-to-end tests, the Intel app with the same tests through Rosetta, and the unit tests. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
 
 ## VS Code
 
