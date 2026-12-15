@@ -7,9 +7,10 @@ SiteHop is a macOS menu-bar app in Swift that sends chosen websites through Open
 ```sh
 ./build.sh          # build bin/SiteHop.app (DEBUG=1 for debug symbols, ARCH=x86_64 for Intel)
 npm test            # end-to-end tests (Node.js 24+): no Docker, VPN or network needed
+npm run test:unit   # unit tests with Swift Testing (tests/unit): the check, server switch and ranking decisions
 ```
 
-Run both before you finish a change. The tests drive the app's command-line tools with a private data folder (`SITEHOP_DATA_DIR`) and a fake `docker` (`SITEHOP_DOCKER`); keep new tests that way. Add or update a test in `tests/e2e/` when you change a command-line tool, the PAC or profile handling.
+Run all three before you finish a change. The tests drive the app's command-line tools with a private data folder (`SITEHOP_DATA_DIR`) and a fake `docker` (`SITEHOP_DOCKER`); keep new tests that way. Add or update a test in `tests/e2e/` when you change a command-line tool, the PAC or profile handling. Add or update a unit test in `tests/unit/` when you change what a check covers, when a failure starts a server switch, what the 10-minute watch does, or how servers are ranked and chosen. Those decisions live in `CheckDecisions.swift` and `ServerPool.swift`, not in the window; put new ones there too, with no AppKit, file or network access.
 
 ## Rules
 

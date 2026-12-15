@@ -17,8 +17,11 @@ permissions:
 jobs:
   test:
     name: Build and test
-    runs-on: macos-15 # Apple silicon, like the release build
+    runs-on: xcode-27 # macOS 27 on Apple silicon
     timeout-minutes: 20
+    env:
+      # The Command Line Tools instead of the runner's Xcode, as in local development.
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,10 +29,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Show the tools
+        run: xcode-select -p && swift --version
       - name: Build for Apple silicon
         run: ./build.sh
       - name: Test
         run: npm test
+      - name: Unit tests
+        run: npm run test:unit
       - name: Build for Intel
         run: ARCH=x86_64 ./build.sh
       - name: Test the Intel build through Rosetta

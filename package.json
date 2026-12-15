@@ -1,13 +1,14 @@
 {
   "name": "sitehop",
   "private": true,
-  "description": "End-to-end tests for the SiteHop app. The app itself is Swift; Node only runs these tests.",
+  "description": "Tests for the SiteHop app. The app itself is Swift; Node runs the end-to-end tests, and tests/run-unit.sh the unit tests.",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "test": "node --test 'tests/e2e/*.test.js'",
+    "test:unit": "tests/run-unit.sh",
     "test:intel": "tests/run-intel.sh"
   }
 }

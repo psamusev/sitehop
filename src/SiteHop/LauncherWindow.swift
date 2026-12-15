@@ -1231,12 +1231,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let generation = run.networkGeneration
         let domains = run.settings.domains
         // What to check if the tunnel stays as it is now: only the new domains, unless a full check was asked for.
-        func targetsNow() -> [String] {
-            guard !full else { return domains }
-            let pending = Pool.uncheckedDomains(run.name, domains)
-            return pending.isEmpty ? domains : pending
-        }
-        var targets = targetsNow()
+        var targets = sitesToCheck(domains: domains, unchecked: Pool.uncheckedDomains(run.name, domains), full: full)
         // A tunnel that wasn't ready, or that moves to another server meanwhile, needs the whole list checked.
         let wasReady = run.tunnel.isReady
         let serverAtRequest = Pool.load(run.name).current
@@ -1252,7 +1247,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 self.show(run, header + ["Can’t check the sites: \(failure)"])
                 return
             }
-            if !full, !wasReady || Pool.load(run.name).current != serverAtRequest { targets = domains }
+            targets = sitesToCheckWhenReady(planned: targets, domains: domains, full: full, wasReady: wasReady,
+                                            serverChanged: Pool.load(run.name).current != serverAtRequest)
             if !watch { run.checkingDomains = Set(targets) }
             if !watch {
                 self.show(run, header + ["Checking \(targets.count) domain\(targets.count == 1 ? "" : "s") through the tunnel…"]
@@ -1292,15 +1288,16 @@ final class Launcher: NSObject, NSApplicationDelegate {
                         : "All \(domains.count) sites open through the VPN."
                     var shown = header + stamp + [summary] + lines
                     run.failsOnEveryServer.subtract(done.filter { !report.failed.contains($0) })
-                    let notDown = watch ? report.failed.filter { !report.downEverywhere.contains($0) } : report.failed
-                    let serverFailures = notDown.filter { !run.failsOnEveryServer.contains($0) }
-                    guard !serverFailures.isEmpty, allowSwitch else {
-                        if allowSwitch, !notDown.isEmpty, serverFailures.isEmpty {
-                            let names = notDown.joined(separator: ", ")
-                            shown.append("⚠ \(names) didn’t load on any server tried, so the server stays. "
+                    let outcome = failureOutcome(failed: report.failed, downEverywhere: report.downEverywhere,
+                                                 failsOnEveryServer: run.failsOnEveryServer, watch: watch, allowSwitch: allowSwitch)
+                    guard outcome == .switchServer else {
+                        switch outcome {
+                        case .failsOnEveryServer(let sites):
+                            shown.append("⚠ \(sites.joined(separator: ", ")) didn’t load on any server tried, so the server stays. "
                                          + "Test All Servers in Settings → Advanced tries every one.")
-                        } else if !report.failed.isEmpty, notDown.isEmpty {
+                        case .mayBeDown:
                             shown.append("⚠ These sites don’t answer over your normal route either, so they may be down. The server stays.")
+                        default: break
                         }
                         self.setChecking(run, false)
                         self.show(run, shown)
@@ -1367,7 +1364,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private func switchServer(_ run: ProfileRun, domains: [String], failed: [String], shown: [String]) {
         let pool = Pool.load(run.name)
         let from = pool.current ?? "the current server"
-        let candidates = Array(Pool.alternatives(pool, domains: domains).prefix(serversTriedPerSwitch))
+        let candidates = switchCandidates(pool, domains: domains)
         run.serversTried = candidates.count + 1
         // Each server takes a tunnel restart and a domain check, so a switch tries only the best few.
         var failingEverywhere = Set(failed)
@@ -1489,11 +1486,11 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// Checks every running tunnel again, and restarts a failed one. Runs every `watchInterval`.
     private func watch() {
         guard !busy, !quitting, !onHold else { return }
-        for run in activeRuns where !run.checking && !run.serverTesting {
-            switch run.tunnel.state {
-            case .ready: runDomainCheck(run, watch: true)
-            case .failed: run.tunnel.start()
-            default: break
+        for run in activeRuns {
+            switch watchAction(state: run.tunnel.state, checking: run.checking, serverTesting: run.serverTesting) {
+            case .check: runDomainCheck(run, watch: true)
+            case .restart: run.tunnel.start()
+            case .nothing: break
             }
         }
     }
