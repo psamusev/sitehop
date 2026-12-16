@@ -1,49 +1,105 @@
+import Foundation
 import Testing
 @testable import SiteHop
 
 private let sites = ["video.example", "files.example", "cdn.example"]
 
+private let yesterday = Date().addingTimeInterval(-recentResultLifetime - 60)
+
 @Suite struct SitesToCheckTests {
     @Test func aFullCheckCoversEverySiteAndIgnoresResults() {
         var read = false
-        let targets = sitesToCheck(domains: sites, unchecked: { read = true; return ["cdn.example"] }(), full: true)
+        let targets = sitesToCheck(.everySite, domains: sites, server: { read = true; return makeServer(1, passed: sites) }())
         #expect(targets == sites)
         #expect(!read)
     }
 
-    @Test func aPartialCheckCoversOnlyTheUncheckedSites() {
-        #expect(sitesToCheck(domains: sites, unchecked: ["cdn.example"], full: false) == ["cdn.example"])
+    @Test func addingASiteChecksOnlyThatSite() {
+        let server = makeServer(1, passed: ["video.example"], failed: ["files.example"])
+        #expect(sitesToCheck(.newSites, domains: sites, server: server) == ["cdn.example"])
     }
 
-    @Test func aPartialCheckWithNothingPendingCoversEverySite() {
-        #expect(sitesToCheck(domains: sites, unchecked: [], full: false) == sites)
+    @Test func nothingIsCheckedWhenNoSiteIsNew() {
+        #expect(sitesToCheck(.newSites, domains: sites, server: makeServer(1, passed: sites)).isEmpty)
+        // An old result still counts: the 10-minute watch refreshes it.
+        #expect(sitesToCheck(.newSites, domains: sites, server: makeServer(1, passed: sites, at: yesterday)).isEmpty)
+    }
+
+    @Test func aServerThatJustPassedIsNotCheckedAgain() {
+        #expect(sitesToCheck(.afterServerTest, domains: sites, server: makeServer(1, passed: sites)).isEmpty)
+    }
+
+    @Test func afterAServerTestTheSitesAddedMeanwhileAndTheFailedOnesAreChecked() {
+        let server = makeServer(1, passed: ["video.example"], failed: ["files.example"])
+        #expect(sitesToCheck(.afterServerTest, domains: sites, server: server) == ["files.example", "cdn.example"])
+    }
+
+    @Test func afterAServerTestOldPassesAreCheckedAgain() {
+        #expect(sitesToCheck(.afterServerTest, domains: sites, server: makeServer(1, passed: sites, at: yesterday)) == sites)
+    }
+
+    @Test func withNoKnownServerEverySiteIsChecked() {
+        #expect(sitesToCheck(.newSites, domains: sites, server: nil) == sites)
+        #expect(sitesToCheck(.afterServerTest, domains: sites, server: nil) == sites)
     }
 
     @Test func noSitesMeansNothingToCheck() {
-        #expect(sitesToCheck(domains: [], unchecked: [], full: false).isEmpty)
-        #expect(sitesToCheck(domains: [], unchecked: [], full: true).isEmpty)
+        #expect(sitesToCheck(.newSites, domains: [], server: nil).isEmpty)
+        #expect(sitesToCheck(.everySite, domains: [], server: nil).isEmpty)
     }
 }
 
 @Suite struct SitesToCheckWhenReadyTests {
-    private func targets(full: Bool, wasReady: Bool, serverChanged: Bool) -> [String] {
-        sitesToCheckWhenReady(planned: ["cdn.example"], domains: sites, full: full, wasReady: wasReady, serverChanged: serverChanged)
+    private func targets(_ scope: CheckScope, planned: [String] = ["cdn.example"], wasReady: Bool, serverChanged: Bool) -> [String] {
+        sitesToCheckWhenReady(scope, planned: planned, domains: sites, wasReady: wasReady, serverChanged: serverChanged)
     }
 
     @Test func aPartialCheckOnTheSameReadyServerKeepsItsPlan() {
-        #expect(targets(full: false, wasReady: true, serverChanged: false) == ["cdn.example"])
+        #expect(targets(.newSites, wasReady: true, serverChanged: false) == ["cdn.example"])
+        #expect(targets(.afterServerTest, planned: [], wasReady: true, serverChanged: false).isEmpty)
     }
 
     @Test func aPartialCheckOnATunnelThatWasNotReadyCoversEverySite() {
-        #expect(targets(full: false, wasReady: false, serverChanged: false) == sites)
+        #expect(targets(.newSites, wasReady: false, serverChanged: false) == sites)
+        #expect(targets(.afterServerTest, planned: [], wasReady: false, serverChanged: false) == sites)
     }
 
     @Test func aPartialCheckAfterTheServerChangedCoversEverySite() {
-        #expect(targets(full: false, wasReady: true, serverChanged: true) == sites)
+        #expect(targets(.newSites, wasReady: true, serverChanged: true) == sites)
     }
 
     @Test func aFullCheckKeepsItsPlan() {
-        #expect(targets(full: true, wasReady: false, serverChanged: true) == ["cdn.example"])
+        #expect(targets(.everySite, wasReady: false, serverChanged: true) == ["cdn.example"])
+    }
+}
+
+@Suite struct SitesToTestTests {
+    private let server = makeServer(1, passed: ["video.example"], failed: ["files.example"])
+
+    @Test func withoutReuseEverySiteIsTested() {
+        #expect(sitesToTest(sites, on: server, reusing: .none) == sites)
+    }
+
+    @Test func testAllServersSkipsEveryRecentResult() {
+        #expect(sitesToTest(sites, on: server, reusing: .recent) == ["cdn.example"])
+    }
+
+    @Test func aSwitchForANewSiteSkipsOnlyRecentPasses() {
+        #expect(sitesToTest(sites, on: server, reusing: .recentPasses) == ["files.example", "cdn.example"])
+    }
+
+    @Test func oldResultsAreNotReused() {
+        let old = makeServer(1, passed: sites, at: yesterday)
+        #expect(sitesToTest(sites, on: old, reusing: .recent) == sites)
+        #expect(sitesToTest(sites, on: old, reusing: .recentPasses) == sites)
+    }
+
+    @Test func aServerThatDidNotStartOrIsUnknownIsTestedWithEverySite() {
+        let broken = makeServer(1, passed: sites, error: "no tunnel")
+        for reusing in [ReusedResults.recent, .recentPasses] {
+            #expect(sitesToTest(sites, on: broken, reusing: reusing) == sites)
+            #expect(sitesToTest(sites, on: nil, reusing: reusing) == sites)
+        }
     }
 }
 
@@ -149,5 +205,18 @@ private let sites = ["video.example", "files.example", "cdn.example"]
     @Test func triesNoneWhenTheCurrentServerIsTheOnlyTickedOne() {
         let pool = makePool([makeServer(1), makeServer(2, enabled: false)], current: 1)
         #expect(switchCandidates(pool, domains: sites).isEmpty)
+    }
+
+    @Test func forANewSiteServersWithPassesForTheOtherSitesComeFirst() {
+        let sites = ["video.example", "files.example", "new.example"]
+        let pool = makePool([
+            makeServer(1), makeServer(2), makeServer(3, passed: ["video.example"]),
+            makeServer(4, passed: ["video.example", "files.example"], at: yesterday),
+            makeServer(5, passed: ["video.example", "files.example"]), makeServer(6, failed: ["files.example"]),
+        ], current: 1)
+        #expect(addresses(switchCandidates(pool, domains: sites, reusing: .recentPasses))
+                == ["203.0.113.5", "203.0.113.3", "203.0.113.2", "203.0.113.4", "203.0.113.6"])
+        #expect(addresses(switchCandidates(pool, domains: sites))
+                == ["203.0.113.2", "203.0.113.3", "203.0.113.4", "203.0.113.5", "203.0.113.6"])
     }
 }

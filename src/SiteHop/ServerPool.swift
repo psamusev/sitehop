@@ -133,6 +133,14 @@ struct PoolServer: Codable, Equatable {
         }
     }
 
+    /// The domains of the list that haven't loaded through this server in the last `recentResultLifetime`; all of them
+    /// when its tunnel didn't start.
+    func withoutRecentPass(in domains: [String], now: Date = Date()) -> [String] {
+        guard error == nil else { return domains }
+        let stale = Set(unchecked(in: domains, recent: true, now: now))
+        return domains.filter { stale.contains($0) || results[$0]?.ok == false }
+    }
+
     /// Whether every domain of the list loaded through this server; false when the tunnel didn't start or any domain
     /// failed; nil when no domain failed but some haven't been tested on this server.
     func reachable(for domains: [String]) -> Bool? {
@@ -145,6 +153,7 @@ struct PoolServer: Codable, Equatable {
 struct ServerPool: Codable {
     var servers: [PoolServer] = []
     var current: String?
+    var currentServer: PoolServer? { servers.first { $0.address == current } }
 
     init() {}
 

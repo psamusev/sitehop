@@ -2,20 +2,49 @@ import Foundation
 
 // The decisions behind the window's checks, server switches and 10-minute watch, apart from the window so they can be tested.
 
-/// The sites a check covers. A full check covers every site. Otherwise it covers the `unchecked` ones, and
-/// everything when none are left, which is what Check Again needs. `unchecked` is read only when it is used.
-func sitesToCheck(domains: [String], unchecked: @autoclosure () -> [String], full: Bool) -> [String] {
-    guard !full else { return domains }
-    let pending = unchecked()
-    return pending.isEmpty ? domains : pending
+/// Which sites a check in the window covers.
+enum CheckScope {
+    /// Every site: Check Again, a tunnel start and the 10-minute watch.
+    case everySite
+    /// The sites with no result on the server in use: after a site was added.
+    case newSites
+    /// The sites with no recent pass on the server in use: after a switch or server test, which has just checked the others.
+    case afterServerTest
+}
+
+/// The sites a check covers, given the server in use; none when every site has the result its scope asks for.
+/// With no known server, every site. `server` is read only when it is used.
+func sitesToCheck(_ scope: CheckScope, domains: [String], server: @autoclosure () -> PoolServer?) -> [String] {
+    guard scope != .everySite, let server = server() else { return domains }
+    return scope == .newSites ? server.unchecked(in: domains) : server.withoutRecentPass(in: domains)
 }
 
 /// The sites to check once the tunnel is ready. A tunnel that wasn't ready when the check was asked for, or that moved
-/// to another server meanwhile, needs the whole list checked, unless the check was a full one anyway.
-/// `serverChanged` is read only when it is used.
-func sitesToCheckWhenReady(planned: [String], domains: [String], full: Bool, wasReady: Bool,
+/// to another server meanwhile, needs the whole list checked. `serverChanged` is read only when it is used.
+func sitesToCheckWhenReady(_ scope: CheckScope, planned: [String], domains: [String], wasReady: Bool,
                            serverChanged: @autoclosure () -> Bool) -> [String] {
-    !full && (!wasReady || serverChanged()) ? domains : planned
+    scope != .everySite && (!wasReady || serverChanged()) ? domains : planned
+}
+
+/// Which stored results a server test uses instead of checking those sites again.
+enum ReusedResults {
+    case none
+    /// Every recent result: Test All Servers.
+    case recent
+    /// Only recent passes: a switch that a new site caused. A site that failed here before gets another try,
+    /// because the switch can't choose this server unless every site passes.
+    case recentPasses
+}
+
+/// The sites a server test checks; none when stored results cover them all.
+func sitesToTest(_ domains: [String], on server: PoolServer?, reusing: ReusedResults) -> [String] {
+    // A server whose tunnel didn't start has no trustworthy results: everything is checked again.
+    guard let server, server.error == nil else { return domains }
+    switch reusing {
+    case .none: return domains
+    case .recent: return server.unchecked(in: domains, recent: true)
+    case .recentPasses: return server.withoutRecentPass(in: domains)
+    }
 }
 
 /// What a finished check does about its failed sites.
@@ -59,6 +88,14 @@ func watchAction(state: Tunnel.State, checking: Bool, serverTesting: Bool) -> Wa
 }
 
 /// The servers a switch tries, best first: the ticked ones other than the current, at most `serversTriedPerSwitch`.
-func switchCandidates(_ pool: ServerPool, domains: [String]) -> [PoolServer] {
-    Array(Pool.alternatives(pool, domains: domains).prefix(serversTriedPerSwitch))
+/// With `.recentPasses`, equally ranked servers that need fewer sites checked come first.
+func switchCandidates(_ pool: ServerPool, domains: [String], reusing: ReusedResults = .none) -> [PoolServer] {
+    var servers = Pool.alternatives(pool, domains: domains)
+    if reusing == .recentPasses {
+        let order = servers.enumerated().map { offset, server in
+            (key: (Pool.rank(server, domains), sitesToTest(domains, on: server, reusing: reusing).count, offset), server: server)
+        }
+        servers = order.sorted { $0.key < $1.key }.map(\.server)
+    }
+    return Array(servers.prefix(serversTriedPerSwitch))
 }

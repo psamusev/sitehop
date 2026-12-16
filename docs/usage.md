@@ -42,7 +42,7 @@ When two VPNs list overlapping sites, the more specific one wins: `shop.example.
 
 The line under the VPN's name says how it is doing: "Connected through Frankfurt, DE." names the place its traffic leaves from, "2 sites don't open." means something to look at, and "Couldn't connect." comes with **Try Again**.
 
-SiteHop checks the sites when a VPN connects, when you add one, and every 10 minutes while it runs. When a site stops opening, SiteHop switches the VPN to another server by itself, trying up to 5, and keeps the first one that opens every site. It leaves the server alone when the site doesn't open over your normal connection either, because then the site itself is probably down. While a site fails, **Check Again** next to the VPN's state checks again now.
+SiteHop checks every site when a VPN connects and every 10 minutes while it runs. When you add a site, it checks only that one; the others keep their results, and removing a site checks nothing. When a site stops opening, SiteHop switches the VPN to another server by itself, trying up to 5, and keeps the first one that opens every site. It leaves the server alone when the site doesn't open over your normal connection either, because then the site itself is probably down. While a site fails, **Check Again** next to the VPN's state checks again now.
 
 When your Mac loses its network, each VPN says **Offline** and the checks wait, so a missing network isn't taken for a failing site or server. When the network comes back, when you join another network, and when the Mac wakes from sleep, each VPN reconnects and checks its sites again.
 
