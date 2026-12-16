@@ -9,10 +9,15 @@ For each profile with domains, SiteHop runs a [Gluetun](https://github.com/qdm12
 | Request | Route |
 | --- | --- |
 | A domain listed in a profile, or its subdomains | Browser → that profile's Gluetun proxy → its OpenVPN exit |
+| The same, while nothing listens on the proxy's port | Browser → the Mac's normal route, or an error with **Block listed sites when their VPN is off** |
 | Any other host | Browser → the Mac's normal route (`DIRECT`) |
 | Other Mac apps | The Mac's normal route |
 
-Matching is per request and on domain boundaries: `example.com` matches `www.example.com` but not `example.com.au` or `notexample.com`. A third-party request inside a listed page follows its own host's rule. When rules overlap, the longest matching domain wins; a domain listed in two profiles goes through the profile that comes first. A matching rule returns only the proxy, with no direct fallback, so a listed site doesn't quietly use the normal route while its tunnel is down.
+Matching is per request and on domain boundaries: `example.com` matches `www.example.com` but not `example.com.au` or `notexample.com`. A third-party request inside a listed page follows its own host's rule. When rules overlap, the longest matching domain wins; a domain listed in two profiles goes through the profile that comes first.
+
+**Without the VPN.** With **Block listed sites when their VPN is off**, a matching rule returns only the proxy (`PROXY 127.0.0.1:8888`), so the site doesn't load while the tunnel is down. Without it, the default, the rule returns three routes in order: `PROXY 127.0.0.1:8888; PROXY t<number>.localhost:8888; DIRECT`. Chromium avoids a proxy that failed for 5 minutes, so with `DIRECT` alone as the fallback, a server switch of a few seconds would keep sites off the VPN for that long. The second route is the same port under a name that changes every 10 seconds, which the browser hasn't marked as failed, so it finds the tunnel again soon. Browsers resolve `*.localhost` to the loopback themselves, `::1` first; another program on `::1` with the same port could answer there, so this name is used only after the plain address failed.
+
+A browser falls back only when nothing listens on the port. While a container runs but its VPN is still connecting or has lost its connection, its proxy answers with an error and the site doesn't load, whatever the setting. SiteHop removes the container when a start fails, so that its sites open.
 
 Browsers load the PAC at startup and again at times, for example after a network change. A browser that can't load it opens every site directly, so the PAC isn't served from an address: in the launch argument it stays with the browser after SiteHop quits or crashes. Other programs on the Mac can read launch arguments, so they can see the listed domains. A running browser can't be given a new PAC. The window remembers the routes it launched the browser with and compares them with the saved lists; when they differ, its button reads **Relaunch *browser***.
 

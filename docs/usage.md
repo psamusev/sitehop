@@ -69,9 +69,9 @@ The window opens the first time you start SiteHop. After that SiteHop starts in 
 
 ## Quitting
 
-**Quit SiteHop** (or **⌘Q** while the window is in front) disconnects the VPNs. Keep SiteHop running while you browse: once it quits, the sites on its lists stop loading in a browser it opened. So if that browser is still open, SiteHop asks about it first:
+**Quit SiteHop** (or **⌘Q** while the window is in front) disconnects the VPNs. Keep SiteHop running while you browse: once it quits, the sites on its lists open over your normal connection in a browser it opened, or don't load if you [block them](#settings). So if that browser is still open, SiteHop asks about it first:
 
-- **Your usual profile:** **Relaunch *browser*** (the default) opens it again with your tabs and without the rules. **Quit *browser*** closes it. **Leave It Running** keeps it as it is, with the listed sites not loading until you relaunch it yourself.
+- **Your usual profile:** **Relaunch *browser*** (the default) opens it again with your tabs and without the rules. **Quit *browser*** closes it. **Leave It Running** keeps it as it is, with the rules, until you relaunch it yourself.
 - **A separate SiteHop profile:** **Quit Both** (the default) closes it; its logins stay for the next time. **Leave It Running** keeps it open.
 
 Logging out, restarting or shutting down your Mac asks nothing.
@@ -86,6 +86,8 @@ Open Settings with **⌘,** or **Settings…** in the menu. Changes take effect 
   - **A separate SiteHop profile:** a second copy of the browser next to your usual one, with its own logins and no extensions. Sign in to the sites there once and the logins are kept.
 
   A change applies the next time SiteHop opens the browser. If your usual profile has SiteHop’s rules then, it relaunches without them first, with its tabs.
+
+  **Block listed sites when their VPN is off** decides what listed sites do while their VPN or SiteHop is off. It is off at first: the sites open over your normal connection, where they see your own address, and go through the VPN again within about 10 seconds of it coming back. Turn it on and they don't load in that browser until the VPN is back. A change needs a relaunch of the browser; the window offers it. With either choice, a site may not load while its VPN is still connecting.
 - **Advanced:** each VPN's servers. Only ticked servers are used. **Test All Servers** checks every server with the VPN's sites and ticks those where every site opens. You rarely need this.
 
 ## Updates

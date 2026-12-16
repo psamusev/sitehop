@@ -86,6 +86,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// The routes the browser started from here was launched with, while it runs; nil otherwise.
     private var launchedRoutes: [Route]?
     private var launchingRoutes: [Route] = []
+    /// Whether that browser's rules block the listed sites while their VPN is off; nil when not known.
+    private var launchedBlocking: Bool?
+    private var launchingBlocking = false
     /// The profile whose check must finish before the launch the user asked for continues; cleared when the user does anything else.
     private var launchAfterCheck: String?
     /// Created the first time Settings opens.
@@ -609,11 +612,14 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     /// The browser started from here carries SiteHop's rules until it restarts: once the tunnels stop, the listed
-    /// sites stop loading in it. Asks what to do with it before quitting; the usual profile is best relaunched normally.
+    /// sites open over the normal connection in it, or don't load if the user chose that. Asks what to do with it before quitting; the usual profile is best relaunched normally.
     private func askAboutBrowser(_ app: NSRunningApplication, _ browser: Browser, mode: BrowserMode) {
         let name = browser.name
         let alert = NSAlert()
         let choices: [(title: String, action: () -> Void)]
+        // A browser from an earlier session may have either kind of rules.
+        let sites = launchedBlocking.map { $0 ? "the listed sites stop loading" : "the listed sites open over your normal connection" }
+            ?? "the listed sites no longer go through a VPN"
         let leave = { [weak self] in
             self?.observedApp = nil
             self?.terminateUnlessSystemQuit()
@@ -621,7 +627,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         switch mode {
         case .usual:
             alert.messageText = "Relaunch \(name) without SiteHop?"
-            alert.informativeText = "\(name) is running with SiteHop’s rules. Once SiteHop quits, the listed sites stop loading there until \(name) relaunches. Relaunching it now brings back your tabs and leaves \(name) as it was before SiteHop."
+            alert.informativeText = "\(name) is running with SiteHop’s rules. Once SiteHop quits, \(sites) there until \(name) relaunches. Relaunching it now brings back your tabs and leaves \(name) as it was before SiteHop."
             choices = [
                 ("Relaunch \(name)", { [weak self] in
                     self?.status.stringValue = "Relaunching \(name)…"
@@ -632,7 +638,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             ]
         case .separate:
             alert.messageText = "Quit the SiteHop \(name) too?"
-            alert.informativeText = "This \(name) profile is there for SiteHop’s rules. Once SiteHop quits, the listed sites stop loading in it. Its logins stay for the next launch."
+            alert.informativeText = "This \(name) profile is there for SiteHop’s rules. Once SiteHop quits, \(sites) in it. Its logins stay for the next launch."
             choices = [
                 ("Quit Both", { [weak self] in self?.quit([app]) { self?.terminateUnlessSystemQuit() } }),
                 ("Leave It Running", leave),
@@ -1830,6 +1836,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     private var selectedMode: BrowserMode { BrowserMode.saved }
 
+    /// Whether the running browser's rules differ from the choice in Settings about listed sites whose VPN is off.
+    private var blockingChanged: Bool { launchedBlocking.map { $0 != blocksSitesWithoutVPN } ?? false }
+
     /// The browser or the way to open it changed in Settings, or a browser was installed or removed.
     @objc func browserChoiceChanged() {
         updateBrowserTexts()
@@ -1866,7 +1875,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
             reason = "\(browser.name) has the rules of an earlier session. Relaunch it so it uses your current lists."
         } else if ours {
             launch.title = "Relaunch \(browser.name)"
-            reason = oldListReason(browser)
+            reason = oldListReason(browser) ?? (blockingChanged
+                ? "You changed what listed sites do when their VPN is off. Relaunch \(browser.name) to apply it." : nil)
         } else {
             launch.title = "\(openVerb) \(browser.name)"
             if openVerb == "Relaunch" {
@@ -1874,7 +1884,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             }
         }
         // Nothing to do while the browser runs with the current rules; the menu bar says so.
-        launch.isHidden = hasRules && sameChoice && routeChange() == nil
+        launch.isHidden = hasRules && sameChoice && routeChange() == nil && !blockingChanged
         relaunchNote.stringValue = reason ?? ""
         relaunchNote.isHidden = reason == nil
         updateLaunchEnabled()
@@ -1900,6 +1910,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         observedBrowser = nil
         observedMode = nil
         launchedRoutes = nil
+        launchedBlocking = nil
         if !busy {
             status.stringValue = "\(name) closed."
         }
@@ -1948,7 +1959,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
             let active = Settings.active()
             guard !active.isEmpty else { throw SetupError("Add a site to a VPN first.") }
             let launching = routes(active)
-            let script = try makePAC(routes: launching)
+            let blocking = blocksSitesWithoutVPN
+            let script = try makePAC(routes: launching, blocking: blocking)
             guard let app = browser.url else { throw SetupError("\(browser.name) is unavailable.") }
             // New or unchecked domains get their check first, so the browser doesn't start with rules that fail.
             if let run = selectedRun, run.isActive, !run.checkFinished {
@@ -1959,6 +1971,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             }
             let mode = selectedMode
             launchingRoutes = launching
+            launchingBlocking = blocking
             setBusy(true)
             status.stringValue = "Waiting for the tunnels…"
             whenAllReady(active.map { run($0.name) }) { [weak self] failure in
@@ -2014,6 +2027,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 self.observedBrowser = opened == nil ? nil : browser
                 self.observedMode = opened == nil ? nil : mode
                 self.launchedRoutes = opened == nil ? nil : self.launchingRoutes
+                self.launchedBlocking = opened == nil ? nil : self.launchingBlocking
                 self.updateBrowserTexts()
                 if let error {
                     self.finish(error.localizedDescription)

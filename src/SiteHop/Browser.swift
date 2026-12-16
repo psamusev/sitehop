@@ -2,6 +2,11 @@ import AppKit
 
 let browserModeKey = "BrowserMode"
 let browserKey = "Browser"
+let blockSitesKey = "BlockSitesWithoutVPN"
+
+/// Whether the listed sites refuse to load while their VPN or SiteHop is off. Off by default: they open over the
+/// normal connection then. The browser gets the choice with its rules, so a change needs a relaunch.
+var blocksSitesWithoutVPN: Bool { UserDefaults.standard.bool(forKey: blockSitesKey) }
 
 /// How the launcher starts the browser with the proxy settings.
 enum BrowserMode: String, CaseIterable {

@@ -17,6 +17,10 @@ It answered with an error, such as 403, on every server SiteHop tried. Open it i
 - The page may load parts of itself from another domain. Add that domain as a site too.
 - The site may place the VPN's server in another country than the one SiteHop shows. Try another server with **Switch Server**.
 
+## A site opens without the VPN
+
+While a VPN or SiteHop is off, its sites open over your normal connection. A page opened then may keep that connection, so reload it once the VPN is back. To have the sites not load instead, turn on **Block listed sites when their VPN is off** in Settings → Browser and relaunch the browser.
+
 ## "Couldn't connect."
 
 **Show Details** has the reason. Usually the username or password is wrong (it is often not your account's login; right-click the VPN and choose **Change Username and Password…**), the provider's OpenVPN file has expired (download a new one, add it as a new VPN and move the sites to it), or the engine isn't running. "Another program or container already uses port 8888" means something else holds the VPN's local port; quit that program.

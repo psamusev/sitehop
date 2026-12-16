@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { workspace, write, mode, pacRouter } from './helpers.js';
+import { blockSites, workspace, write, mode, pacRouter } from './helpers.js';
 
 test('profiles get their own ports, domain lists and PAC routes', (t) => {
   const { work, data, run } = workspace(t);
@@ -25,7 +25,7 @@ test('profiles get their own ports, domain lists and PAC routes', (t) => {
   assert.match(list, /Beta  port 8889  2 domains/, list);
   assert.match(list, /warning: shared\.org is in Alpha, Beta; Alpha carries it/, list);
 
-  const pac = run(['--print-profiles-pac']);
+  const pac = run(['--print-profiles-pac', ...blockSites]);
   assert.equal(pac.status, 0, pac.stderr);
   const route = pacRouter(pac.stdout);
   assert.equal(route('example.com'), 'PROXY 127.0.0.1:8888');

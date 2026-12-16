@@ -4,9 +4,17 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Block listed sites when their VPN is off**, in Settings → Browser, keeps listed sites from loading while their VPN or SiteHop is off.
+
+### Changed
+
+- Listed sites now open over your normal connection while their VPN or SiteHop is off, instead of not loading, and go through the VPN again within about 10 seconds of it coming back. To keep them from loading, as before, turn on the new setting.
+
 ### Fixed
 
-- Listed sites no longer open over your normal connection when the browser reloads its rules after SiteHop quit, crashed or was force-quit. The browser now gets the rules themselves when it starts, instead of loading them from SiteHop.
+- The browser keeps SiteHop's rules after SiteHop quits, crashes or is force-quit. It now gets the rules themselves when it starts, instead of loading them from SiteHop, and no longer loses them after a network change.
 - Adding a site no longer checks the sites that already have results again, also when the new site makes SiteHop switch servers. A server that has just passed a switch or **Test All Servers** isn't checked a second time.
 - A site whose home page answers 404, as file and API hosts often do, no longer counts as failing. One that answers with an error such as 403 on every server tried shows **?** instead of ✗, and no longer keeps servers from passing or makes SiteHop switch again.
 

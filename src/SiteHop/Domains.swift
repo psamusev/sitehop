@@ -79,16 +79,25 @@ func overlaps(_ profiles: [(name: String, settings: ProfileSettings)]) -> [(doma
     return order.compactMap { owners[$0]!.count > 1 ? ($0, owners[$0]!) : nil }
 }
 
-func makePAC(_ domains: [String]) throws -> String {
-    try makePAC(routes: domains.map { Route(domain: $0, port: firstProxyPort) })
+func makePAC(_ domains: [String], blocking: Bool) throws -> String {
+    try makePAC(routes: domains.map { Route(domain: $0, port: firstProxyPort) }, blocking: blocking)
 }
 
 /// The longest matching domain decides, so `video.example.com` in one profile beats `example.com` in another.
-func makePAC(routes: [Route]) throws -> String {
+///
+/// With `blocking`, a listed site gets only its proxy, so it doesn't load while nothing listens on the port. Without it,
+/// the normal connection follows. A browser then avoids the failed address for 5 minutes, also when the VPN is back
+/// after a few seconds, as in a server switch. So the same port comes a second time under a name that changes every
+/// 10 seconds, which the browser hasn't marked as failed. Browsers resolve `*.localhost` to the loopback themselves,
+/// trying ::1 first, which another program could be using; that is why the plain address comes before it.
+func makePAC(routes: [Route], blocking: Bool) throws -> String {
     let sorted = routes.enumerated()
         .sorted { ($0.element.domain.count, -$0.offset) > ($1.element.domain.count, -$1.offset) }
-        .map { [$0.element.domain, "PROXY 127.0.0.1:\($0.element.port)"] }
+        .map { [$0.element.domain, "\($0.element.port)"] }
     let json = String(decoding: try JSONSerialization.data(withJSONObject: sorted), as: UTF8.self)
+    let answer = blocking
+        ? #"return "PROXY 127.0.0.1:" + port;"#
+        : #"return "PROXY 127.0.0.1:" + port + "; PROXY t" + Math.floor(Date.now() / 10000) + ".localhost:" + port + "; DIRECT";"#
     return """
     function FindProxyForURL(url, host) {
       host = host.toLowerCase().replace(/\\.$/, "");
@@ -98,7 +107,8 @@ func makePAC(routes: [Route]) throws -> String {
         var suffix = "." + domain;
         if (host === domain ||
             (host.length > suffix.length && host.slice(-suffix.length) === suffix)) {
-          return rules[index][1];
+          var port = rules[index][1];
+          \(answer)
         }
       }
       return "DIRECT";

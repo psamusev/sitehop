@@ -60,6 +60,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let separateButton = NSButton(radioButtonWithTitle: "A separate SiteHop profile", target: nil, action: nil)
     private let usualNote = SettingsWindow.note("")
     private let separateNote = SettingsWindow.note("")
+    private let blockSites = NSButton(checkboxWithTitle: "Block listed sites when their VPN is off", target: nil, action: nil)
     private let browserOptions = NSStackView()
     private let noBrowser = NSStackView()
 
@@ -221,17 +222,22 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         browserRow.spacing = 10
         let usual = option(usualButton, usualNote)
         let separate = option(separateButton, separateNote)
+        blockSites.target = self
+        blockSites.action = #selector(toggleBlockSites)
+        let block = option(blockSites, Self.note("They don’t load while their VPN or SiteHop is off, so they don’t see your own address in this browser. When this is off, they open over your normal connection instead."))
         let applies = Self.note("A change applies the next time SiteHop opens the browser. Keep SiteHop running while you browse: quitting it stops the VPNs.")
-        [browserRow, usual, separate, applies].forEach(browserOptions.addArrangedSubview)
+        [browserRow, usual, separate, block, applies].forEach(browserOptions.addArrangedSubview)
         browserOptions.orientation = .vertical
         browserOptions.alignment = .leading
         browserOptions.spacing = 12
         browserOptions.setCustomSpacing(18, after: browserRow)
         browserOptions.setCustomSpacing(18, after: separate)
+        browserOptions.setCustomSpacing(18, after: block)
         NSLayoutConstraint.activate([
             browserPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
             usual.widthAnchor.constraint(equalTo: browserOptions.widthAnchor),
             separate.widthAnchor.constraint(equalTo: browserOptions.widthAnchor),
+            block.widthAnchor.constraint(equalTo: browserOptions.widthAnchor),
             applies.widthAnchor.constraint(equalTo: browserOptions.widthAnchor),
         ])
 
@@ -257,6 +263,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let mode = BrowserMode.saved
         usualButton.state = mode == .usual ? .on : .off
         separateButton.state = mode == .separate ? .on : .off
+        blockSites.state = blocksSitesWithoutVPN ? .on : .off
         usualNote.stringValue = "Launching quits \(browser.name) and reopens it with your tabs and logins, now with the rules. Turn off any other proxy extension there."
         separateNote.stringValue = "A second \(browser.name) next to your usual one, with its own logins, bookmarks and extensions. Sign in to the sites there once and it stays signed in."
     }
@@ -272,6 +279,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let mode: BrowserMode = sender === separateButton ? .separate : .usual
         UserDefaults.standard.set(mode.rawValue, forKey: browserModeKey)
         refreshBrowsers()
+        launcher.browserChoiceChanged()
+    }
+
+    @objc private func toggleBlockSites() {
+        UserDefaults.standard.set(blockSites.state == .on, forKey: blockSitesKey)
         launcher.browserChoiceChanged()
     }
 
