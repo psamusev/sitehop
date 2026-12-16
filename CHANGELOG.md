@@ -7,6 +7,7 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - Adding a site no longer checks the sites that already have results again, also when the new site makes SiteHop switch servers. A server that has just passed a switch or **Test All Servers** isn't checked a second time.
+- A site whose home page answers 404, as file and API hosts often do, no longer counts as failing. One that answers with an error such as 403 on every server tried shows **?** instead of ✗, and no longer keeps servers from passing or makes SiteHop switch again.
 
 ## [1.0.0] - 2026-12-11
 

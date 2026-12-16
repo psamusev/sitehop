@@ -26,6 +26,8 @@ func statusDot(_ color: NSColor, size: CGFloat = 10) -> NSImage {
 /// How a site is doing on its VPN, as its row shows it.
 enum SiteState: Equatable {
     case works, fails, checking, unchecked
+    /// It answers with an error such as 403 on every server tried, which may be all its home page ever does.
+    case unclear
     /// The VPN isn't connected, so the site can't be checked now.
     case waiting
 }
@@ -402,6 +404,7 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
                 switch site.state {
                 case .works: return ("checkmark.circle.fill", .systemGreen)
                 case .fails: return ("xmark.circle.fill", .systemRed)
+                case .unclear: return ("questionmark.circle.fill", .secondaryLabelColor)
                 default: return ("minus", .tertiaryLabelColor)
                 }
             }()
@@ -413,6 +416,7 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
             switch site.state {
             case .works: return "Works"
             case .fails: return "Doesn’t open"
+            case .unclear: return "Can’t tell"
             case .checking: return "Checking"
             case .unchecked: return "Not checked yet"
             case .waiting: return "Waiting for the VPN"

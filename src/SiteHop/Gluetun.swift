@@ -226,13 +226,13 @@ func testServer(profile: String, address: String, domains: [String], reusing: Re
     let stored = reusing == .none ? nil : Pool.load(profile).servers.first { $0.address == address }
     let toCheck = sitesToTest(domains, on: stored, reusing: reusing)
     if toCheck.isEmpty, let stored { return stored }
-    var failed: [String] = []
+    var report = DomainReport(lines: [], summary: "", failed: [])
     var failure: String?
     // Held across start and check, so no other process moves the tunnel to another server mid-check.
     TunnelLock.hold(profile) {
         do {
             try startGluetun(profile: profile, address: address, progress: downloadProgress)
-            failed = checkDomainsBlocking(toCheck, port: Settings.load(profile).port)
+            report = checkDomainsBlocking(toCheck, port: Settings.load(profile).port)
         } catch {
             failure = error.localizedDescription
         }
@@ -244,7 +244,7 @@ func testServer(profile: String, address: String, domains: [String], reusing: Re
             pool.servers[index].checkedAt = Date()
             pool.servers[index].error = failure
         } else {
-            pool.servers[index].record(domains: toCheck, failed: failed)
+            pool.record(at: index, domains: toCheck, failed: report.failed, refused: report.refused)
         }
         result = pool.servers[index]
         // An unlisted server that can't even start the tunnel has most likely been retired.

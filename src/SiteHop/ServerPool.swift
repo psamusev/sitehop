@@ -38,6 +38,13 @@ func resolveIPv4(_ host: String) throws -> [String] {
 struct DomainResult: Codable, Equatable {
     var ok: Bool
     var at: Date
+    /// The status the site refused with, such as 403. Nil when it opened, or failed in another way.
+    var refused: Int?
+    /// True when every server tried is refused, so the refusal says nothing about this server and isn't a failure.
+    var unclear: Bool?
+
+    var isUnclear: Bool { unclear == true }
+    var isFailure: Bool { !ok && !isUnclear }
 }
 
 /// How long a stored result counts as recent: **Test All Servers** skips domains with a result younger than this.
@@ -108,10 +115,13 @@ struct PoolServer: Codable, Equatable {
         try container.encodeIfPresent(error, forKey: .error)
     }
 
-    /// Stores a check of `domains`, of which `failed` didn't load. Results of other domains stay.
-    mutating func record(domains: [String], failed: [String], at date: Date = Date()) {
+    /// Stores a check of `domains`, of which `failed` didn't load; `refused` has the status of those that refused.
+    /// Results of other domains stay.
+    mutating func record(domains: [String], failed: [String], refused: [String: Int] = [:], at date: Date = Date()) {
         checkedAt = date
-        for domain in domains { results[domain] = DomainResult(ok: !failed.contains(domain), at: date) }
+        for domain in domains {
+            results[domain] = DomainResult(ok: !failed.contains(domain), at: date, refused: refused[domain])
+        }
         error = nil
     }
 
@@ -122,8 +132,11 @@ struct PoolServer: Codable, Equatable {
         migrated = false
     }
 
-    /// The domains of the list that failed on this server.
-    func failed(in domains: [String]) -> [String] { domains.filter { results[$0]?.ok == false } }
+    /// The domains of the list that failed on this server. Unclear ones didn't.
+    func failed(in domains: [String]) -> [String] { domains.filter { results[$0]?.isFailure == true } }
+
+    /// The domains of the list that answer with an error on every server tried.
+    func unclear(in domains: [String]) -> [String] { domains.filter { results[$0]?.isUnclear == true } }
 
     /// The domains of the list with no result, or, with `recent`, none from the last `recentResultLifetime`.
     func unchecked(in domains: [String], recent: Bool = false, now: Date = Date()) -> [String] {
@@ -138,10 +151,10 @@ struct PoolServer: Codable, Equatable {
     func withoutRecentPass(in domains: [String], now: Date = Date()) -> [String] {
         guard error == nil else { return domains }
         let stale = Set(unchecked(in: domains, recent: true, now: now))
-        return domains.filter { stale.contains($0) || results[$0]?.ok == false }
+        return domains.filter { stale.contains($0) || results[$0]?.isFailure == true }
     }
 
-    /// Whether every domain of the list loaded through this server; false when the tunnel didn't start or any domain
+    /// Whether every domain of the list loaded through this server, unclear ones aside; false when the tunnel didn't start or any domain
     /// failed; nil when no domain failed but some haven't been tested on this server.
     func reachable(for domains: [String]) -> Bool? {
         if error != nil && checkedAt != nil { return false }
@@ -154,6 +167,36 @@ struct ServerPool: Codable {
     var servers: [PoolServer] = []
     var current: String?
     var currentServer: PoolServer? { servers.first { $0.address == current } }
+
+    /// Stores a check on the server at `index`. A site that is unclear already stays so when it refuses here too.
+    mutating func record(at index: Int, domains: [String], failed: [String], refused: [String: Int], date: Date = Date()) {
+        let unclear = refused.keys.filter { domain in servers.contains { $0.results[domain]?.isUnclear == true } }
+        servers[index].record(domains: domains, failed: failed, refused: refused, at: date)
+        for domain in unclear { servers[index].results[domain]?.unclear = true }
+    }
+
+    /// Marks the sites that refuse every server tried as unclear: switching can't help them, and no server is to blame.
+    /// A site that opens on any server isn't unclear, because then the servers that it refuses are blocked.
+    /// "Every server tried" is every ticked one, or as many as a switch covers. An unclear site stays so until a server
+    /// opens it, so a new server in the list doesn't start the search again.
+    mutating func settleUnclearSites() {
+        for domain in Set(servers.flatMap(\.results.keys)) {
+            let results = servers.compactMap { $0.results[domain] }
+            let unclear: Bool
+            if results.contains(where: \.ok) {
+                unclear = false
+            } else if results.contains(where: \.isUnclear) {
+                unclear = true
+            } else {
+                let tried = { (server: PoolServer) in server.results[domain] != nil || server.error != nil }
+                let triedEnough = servers.filter(tried).count > serversTriedPerSwitch || servers.filter(\.enabled).allSatisfy(tried)
+                unclear = triedEnough && results.allSatisfy { $0.refused != nil }
+            }
+            for index in servers.indices where servers[index].results[domain]?.refused != nil {
+                servers[index].results[domain]?.unclear = unclear ? true : nil
+            }
+        }
+    }
 
     init() {}
 
@@ -217,6 +260,7 @@ enum Pool {
         defer { updateLock.unlock() }
         var pool = load(profile)
         change(&pool)
+        pool.settleUnclearSites()
         try save(pool, profile)
     }
 

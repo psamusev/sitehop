@@ -133,3 +133,24 @@ test('--check-domains does not store results when the tunnel does not answer', (
   assert.match(checked.stderr, /doesn’t answer, so the results weren’t saved/, checked.stderr);
   assert.equal(read().servers[0].results, undefined);
 });
+
+test('a site that refuses every ticked server counts against none of them', (t) => {
+  const { run, servers, read } = withProfile(t);
+  const pool = read();
+  const refused = { 'video.example': { ok: true, at: stamp() }, 'other.example': { ok: false, at: stamp(), refused: 403 } };
+  pool.servers[0].results = refused;
+  pool.servers[0].checkedAt = stamp();
+  pool.servers.push({ ...pool.servers[0], address: '10.1.2.4', results: undefined, checkedAt: undefined });
+  write(servers, JSON.stringify(pool));
+  // The other ticked server hasn't been tried, so the refusal still counts.
+  assert.match(run(['--servers', 'Local']).stdout, /10\.1\.2\.3 {2}failed: other\.example/);
+
+  pool.servers[1].results = refused;
+  write(servers, JSON.stringify(pool));
+  assert.equal(run(['--tick-servers', 'Local', '10.1.2.3', '10.1.2.4']).status, 0);
+  const listed = run(['--servers', 'Local']).stdout;
+  assert.match(listed, /10\.1\.2\.3 {2}ok/, listed);
+  assert.match(listed, /10\.1\.2\.4 {2}ok/, listed);
+  assert.deepEqual(read().servers.map((server) => server.results['other.example'].unclear), [true, true]);
+  assert.equal(read().version, 1);
+});

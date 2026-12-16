@@ -43,20 +43,22 @@ struct DomainReport {
     var summary: String
     /// Domains that didn't load through the tunnel.
     var failed: [String]
+    /// The status of the failed domains that answered with a refusal, such as 403.
+    var refused: [String: Int] = [:]
     /// Failed domains that got no answer over the normal route either, so the site itself may be down.
     var downEverywhere: [String] = []
 }
 
-/// Checks the domains through the tunnel only and returns those that failed. Blocking. Used by server tests.
-func checkDomainsBlocking(_ domains: [String], port: Int, attempts: [TimeInterval] = serverTestAttempts) -> [String] {
+/// Checks the domains through the tunnel only and blocks until done. Used by server tests.
+func checkDomainsBlocking(_ domains: [String], port: Int, attempts: [TimeInterval] = serverTestAttempts) -> DomainReport {
     let done = DispatchSemaphore(value: 0)
-    var failed: [String] = []
+    var result = DomainReport(lines: [], summary: "", failed: [])
     checkDomains(domains, port: port, direct: false, attempts: attempts) { report in
-        failed = report.failed
+        result = report
         done.signal()
     }
     done.wait()
-    return failed
+    return result
 }
 
 /// Loads https://<domain>/ through the tunnel and, when `direct` is set, over the normal route too.
@@ -97,12 +99,19 @@ func checkDomains(_ domains: [String], port: Int, direct: Bool = true, attempts:
         sessions.tunnel.finishTasksAndInvalidate()
         sessions.direct.finishTasksAndInvalidate()
         var failed: [String] = []
+        var refused: [String: Int] = [:]
         var down: [String] = []
         let lines = domains.map { domain -> String in
             let entry = results[domain]
             let tunnel = entry?.tunnel ?? .failure(URLError(.unknown))
             var ok = false
-            if case .success(let code) = tunnel, (200..<400).contains(code) { ok = true }
+            if case .success(let code) = tunnel {
+                switch siteAnswer(status: code) {
+                case .reached: ok = true
+                case .refused: refused[domain] = code
+                case .failed: break
+                }
+            }
             if !ok { failed.append(domain) }
             if !ok, case .failure? = entry?.direct { down.append(domain) }
             let line = "\(ok ? "✓" : "✗") \(domain): \(describe(tunnel)) through the tunnel"
@@ -112,7 +121,7 @@ func checkDomains(_ domains: [String], port: Int, direct: Bool = true, attempts:
         let summary = failed.isEmpty
             ? "All \(domains.count) domains load through the tunnel."
             : "\(failed.count) of \(domains.count) domains don’t load through the tunnel."
-        completion(DomainReport(lines: lines, summary: summary, failed: failed, downEverywhere: down))
+        completion(DomainReport(lines: lines, summary: summary, failed: failed, refused: refused, downEverywhere: down))
     }
 }
 
