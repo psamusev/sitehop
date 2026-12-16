@@ -79,8 +79,10 @@ struct Browser: Equatable {
             .filter { !$0.isTerminated && $0.processIdentifier != separate }
     }
 
-    /// Arguments for the browser: the PAC rules that send the listed domains through their tunnels.
-    func arguments(mode: BrowserMode, pacURL: String) -> [String] {
+    /// Arguments for the browser, with the PAC rules that send the listed domains through their tunnels.
+    /// The rules are in the argument itself, not behind an address: a browser that can't load its PAC again, after a
+    /// network change for example, opens every site directly, and SiteHop may be gone by then.
+    func arguments(mode: BrowserMode, pac: String) -> [String] {
         var arguments: [String]
         switch mode {
         case .usual:
@@ -89,6 +91,6 @@ struct Browser: Equatable {
         case .separate:
             arguments = ["--user-data-dir=\(dataDirectory.path)", "--no-first-run", "--no-default-browser-check"]
         }
-        return arguments + ["--proxy-pac-url=\(pacURL)"]
+        return arguments + ["--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,\(Data(pac.utf8).base64EncodedString())"]
     }
 }

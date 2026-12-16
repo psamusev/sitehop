@@ -2,7 +2,7 @@
 
 What happens behind the window, for contributors: how a site is routed, how a VPN becomes a tunnel, and what SiteHop stores. In the code and the command-line tools a VPN is a *profile*, after the OpenVPN profile it comes from, and a site is a *domain*.
 
-For each profile with domains, SiteHop runs a [Gluetun](https://github.com/qdm12/gluetun) container that serves an HTTP proxy on its own loopback port: `127.0.0.1:8888` for the first profile, then `8889`, and so on. SiteHop serves one Proxy Auto-Config (PAC) script on another loopback port that sends each domain to its profile's port, and passes its URL to the browser at startup with `--proxy-pac-url`. It installs no extension and never changes the Mac's proxy settings.
+For each profile with domains, SiteHop runs a [Gluetun](https://github.com/qdm12/gluetun) container that serves an HTTP proxy on its own loopback port: `127.0.0.1:8888` for the first profile, then `8889`, and so on. One Proxy Auto-Config (PAC) script sends each domain to its profile's port. The browser gets the script itself at startup, as a `data:` URL in `--proxy-pac-url`. It installs no extension and never changes the Mac's proxy settings.
 
 ## Routing rules
 
@@ -14,7 +14,7 @@ For each profile with domains, SiteHop runs a [Gluetun](https://github.com/qdm12
 
 Matching is per request and on domain boundaries: `example.com` matches `www.example.com` but not `example.com.au` or `notexample.com`. A third-party request inside a listed page follows its own host's rule. When rules overlap, the longest matching domain wins; a domain listed in two profiles goes through the profile that comes first. A matching rule returns only the proxy, with no direct fallback, so a listed site doesn't quietly use the normal route while its tunnel is down.
 
-Browsers read the PAC once, at startup. The window remembers the routes it launched the browser with and compares them with the saved lists; when they differ, its button reads **Relaunch *browser***.
+Browsers load the PAC at startup and again at times, for example after a network change. A browser that can't load it opens every site directly, so the PAC isn't served from an address: in the launch argument it stays with the browser after SiteHop quits or crashes. Other programs on the Mac can read launch arguments, so they can see the listed domains. A running browser can't be given a new PAC. The window remembers the routes it launched the browser with and compares them with the saved lists; when they differ, its button reads **Relaunch *browser***.
 
 ## From an OpenVPN profile to a tunnel
 

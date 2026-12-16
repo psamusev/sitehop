@@ -58,7 +58,6 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [ServersPane.swift](../src/SiteHop/ServersPane.swift) | A profile's server list in Settings → Advanced, and the import sheet's zip choice |
 | [Browser.swift](../src/SiteHop/Browser.swift) | Known Chromium browsers, usual and separate modes, launch arguments |
 | [Domains.swift](../src/SiteHop/Domains.swift) | Domain validation, routes across profiles, overlap detection, PAC generation |
-| [PACServer.swift](../src/SiteHop/PACServer.swift) | The loopback server for the PAC |
 | [Profiles.swift](../src/SiteHop/Profiles.swift) | OpenVPN profile conversion, `.zip` unpacking, profile storage |
 | [Settings.swift](../src/SiteHop/Settings.swift) | Per-profile domains and port |
 | [Storage.swift](../src/SiteHop/Storage.swift) | Reading and writing `settings.json` and `servers.json`: format version, atomic writes, moving aside unreadable files |
@@ -107,7 +106,7 @@ printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty in
 "$exe" --clean-up-tunnels                  # remove sitehop-… tunnels no profile with domains owns; needs the engine running
 ```
 
-`--check-domains` exits with status 1 if a domain fails through the tunnel; one that refuses every server tried doesn't count. `--check-backend`, `--test-servers` and `--stop-backend` exit with status 1 when `docker` or its Compose plugin is missing. Other flags exist only for the tests, such as `--quit-plan`, `--overall-state` and `--check-release`; [main.swift](../src/SiteHop/main.swift) lists them all.
+`--check-domains` exits with status 1 if a domain fails through the tunnel; one that refuses every server tried doesn't count. `--check-backend`, `--test-servers` and `--stop-backend` exit with status 1 when `docker` or its Compose plugin is missing. Other flags exist only for the tests, such as `--print-browser-arguments`, `--quit-plan`, `--overall-state` and `--check-release`; [main.swift](../src/SiteHop/main.swift) lists them all.
 
 ## Test
 
