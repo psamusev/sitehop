@@ -31,20 +31,6 @@ case "--print-pac":
         print(try makePAC(parseDomains(input)))
     } catch { fail(error) }
 
-case "--serve-test-pac":
-    do {
-        let server = try PACServer(script: makePAC(routes: routes(Settings.active())))
-        server.start { result in
-            switch result {
-            case .success(let url):
-                print(url)
-                fflush(stdout)
-            case .failure(let error): fail(error)
-            }
-        }
-        withExtendedLifetime(server) { dispatchMain() }
-    } catch { fail(error) }
-
 case "--list-profiles":
     // * marks the profile the window shows; each line has the tunnel's port and the number of domains.
     let selected = ProfileStore.selected
@@ -82,6 +68,16 @@ case "--set-domains":
 case "--print-profiles-pac":
     // The PAC the browser gets: every profile's domains, each to its own tunnel's port.
     do { print(try makePAC(routes: routes(Settings.active()))) } catch { fail(error) }
+
+case "--print-browser-arguments":
+    // --print-browser-arguments usual|separate: the arguments the browser is launched with, one per line.
+    do {
+        guard arguments.count > 1, let mode = BrowserMode(rawValue: arguments[1]) else {
+            throw SetupError("Usage: --print-browser-arguments usual|separate")
+        }
+        let pac = try makePAC(routes: routes(Settings.active()))
+        print(Browser.known[0].arguments(mode: mode, pac: pac).joined(separator: "\n"))
+    } catch { fail(error) }
 
 case "--convert-profile":
     // --convert-profile <file.ovpn|file.zip> [profile inside zip]

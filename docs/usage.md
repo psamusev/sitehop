@@ -104,6 +104,8 @@ SiteHop has no account, analytics or tracking, and sends nothing to its author. 
 - **Docker Hub**, to download the tunnel software the first time.
 - **GitHub**, only to check for updates. GitHub sees your IP address and SiteHop's version; nothing else is sent.
 
+Other programs on your Mac can see the sites on your lists in the browser's launch arguments while it runs.
+
 The tunnel software, [Gluetun](https://github.com/qdm12/gluetun), also makes its own connections through the VPN, such as DNS lookups; see the [Gluetun wiki](https://github.com/qdm12/gluetun-wiki).
 
 ## Uninstalling

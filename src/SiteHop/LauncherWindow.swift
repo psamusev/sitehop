@@ -83,10 +83,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private var observedApp: NSRunningApplication?
     private var observedBrowser: Browser?
     private var observedMode: BrowserMode?
-    private var pacServer: PACServer?
-    private var rulesFetched = false
-    /// The browser was launched over 8 seconds ago and still hasn't fetched the rules.
-    private var rulesLate = false
     /// The routes the browser started from here was launched with, while it runs; nil otherwise.
     private var launchedRoutes: [Route]?
     private var launchingRoutes: [Route] = []
@@ -186,7 +182,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         statusMenu = StatusMenu(launcher: self)
         var needsWindow = false
         if let browser = Browser.installed().first(where: { $0.runningSeparate() != nil }), let leftover = browser.runningSeparate() {
-            // Its PAC server ended with the previous launcher session, so its rules no longer load.
+            // It still has the rules of an earlier session, which may be older than the saved lists.
             observedApp = leftover
             observedBrowser = browser
             observedMode = .separate
@@ -194,7 +190,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
         updateBrowserTexts()
         let notices = Storage.listen { [weak self] message in DispatchQueue.main.async { self?.status.stringValue = message } }
-        // Keep what the status already says, such as the warning about a browser running without this session's rules.
+        // Keep what the status already says, such as a browser that was replaced.
         if !notices.isEmpty {
             status.stringValue = ([status.stringValue].filter { !$0.isEmpty } + notices).joined(separator: "\n")
             needsWindow = true
@@ -1077,7 +1073,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                     case .success(let warning):
                         // A browser launched earlier still routes this profile's domains to its port, so keep the port
                         // from a profile imported before the next launch.
-                        if self.pacServer != nil { Settings.reservedPorts.insert(port) }
+                        if self.observedApp != nil { Settings.reservedPorts.insert(port) }
                         let names = ProfileStore.names()
                         if self.selectedName.map(names.contains) != true { self.selectedName = names.first }
                         self.reloadProfiles()
@@ -1856,7 +1852,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         noBrowser.isHidden = true
         let ours = observedApp?.isTerminated == false
         let sameChoice = observedBrowser == browser && observedMode == mode
-        let hasRules = ours && launchedRoutes != nil && pacServer != nil && !(rulesLate && !rulesFetched)
+        let hasRules = ours && launchedRoutes != nil
         var reason: String?
         // Opening a browser whose usual profile already runs quits it first, so the button says Relaunch.
         let openVerb = mode == .usual && !browser.runningUsual().isEmpty ? "Relaunch" : "Open"
@@ -1865,11 +1861,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
             reason = observedMode == .usual && !(mode == .usual && old == browser)
                 ? "You changed the browser in Settings. Opening it relaunches your usual \(old.name) without SiteHop’s rules first."
                 : "You changed the browser in Settings. Opening it quits the \(old.name) that has SiteHop’s rules."
-        } else if ours, launchedRoutes != nil, pacServer != nil, rulesLate, !rulesFetched {
-            launch.title = "Relaunch \(browser.name)"
         } else if ours, !hasRules {
             launch.title = "Relaunch \(browser.name)"
-            reason = "\(browser.name) runs without this session’s rules. Relaunch it so the sites go through the VPNs."
+            reason = "\(browser.name) has the rules of an earlier session. Relaunch it so it uses your current lists."
         } else if ours {
             launch.title = "Relaunch \(browser.name)"
             reason = oldListReason(browser)
@@ -1907,7 +1901,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
         observedMode = nil
         launchedRoutes = nil
         if !busy {
-            pacServer = nil
             status.stringValue = "\(name) closed."
         }
     }
@@ -1996,40 +1989,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Serves the PAC, then launches the browser with it.
+    /// Launches the browser with the rules.
     private func openBrowser(_ browser: Browser, at app: URL, mode: BrowserMode, script: String) {
-        pacServer = nil
-        do {
-            rulesFetched = false
-            rulesLate = false
-            let server = try PACServer(script: script) { [weak self] in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.rulesFetched = true
-                    if self.observedApp != nil { self.status.stringValue = "\(browser.name) loaded the proxy rules." }
-                    self.updateBrowserTexts()
-                }
-            }
-            pacServer = server
-            Settings.reservedPorts = []
-            server.start { [weak self] result in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    switch result {
-                    case .success(let address): self.launchBrowser(browser, at: app, mode: mode, pacURL: address)
-                    case .failure(let error): self.finish(error.localizedDescription)
-                    }
-                }
-            }
-        } catch {
-            finish(error.localizedDescription)
-        }
-    }
-
-    private func launchBrowser(_ browser: Browser, at app: URL, mode: BrowserMode, pacURL: String) {
         if mode == .usual && !browser.runningUsual().isEmpty {
-            pacServer = nil
-            finish("\(browser.name) opened again before the rules were ready. Click Relaunch.")
+            finish("\(browser.name) opened again before SiteHop could open it with the rules. Click Relaunch.")
             return
         }
         if mode == .separate {
@@ -2037,7 +2000,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 try FileManager.default.createDirectory(at: browser.dataDirectory, withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
             } catch {
-                pacServer = nil
                 finish(error.localizedDescription)
                 return
             }
@@ -2045,7 +2007,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let options = NSWorkspace.OpenConfiguration()
         // A new instance is needed beside the usual one; for the usual profile the browser has just quit.
         options.createsNewApplicationInstance = mode == .separate
-        options.arguments = browser.arguments(mode: mode, pacURL: pacURL)
+        options.arguments = browser.arguments(mode: mode, pac: script)
         NSWorkspace.shared.openApplication(at: app, configuration: options) { [self] opened, error in
             DispatchQueue.main.async { [self] in
                 self.observedApp = opened
@@ -2054,22 +2016,13 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 self.launchedRoutes = opened == nil ? nil : self.launchingRoutes
                 self.updateBrowserTexts()
                 if let error {
-                    self.pacServer = nil
                     self.finish(error.localizedDescription)
                     return
                 }
-                self.finish(self.rulesFetched ? "\(browser.name) loaded the proxy rules." : "Waiting for \(browser.name) to load the rules…",
-                            isError: false)
+                Settings.reservedPorts = []
+                self.finish("\(browser.name) is open with SiteHop’s rules.", isError: false)
                 // The question about automatic update checks waits for the next time the user opens the menu or window.
                 Updates.shared.launchSucceeded()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-                    guard let self, self.observedApp?.isTerminated == false, !self.rulesFetched, self.pacServer != nil else { return }
-                    self.status.stringValue = mode == .usual
-                        ? "\(browser.name) hasn’t loaded the rules. Check for another proxy extension."
-                        : "\(browser.name) hasn’t loaded the rules. Relaunch it from here."
-                    self.rulesLate = true
-                    self.updateBrowserTexts()
-                }
             }
         }
     }
