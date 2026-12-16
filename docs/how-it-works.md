@@ -54,7 +54,10 @@ Everything lives in `~/Library/Application Support/SiteHop`:
 | `profiles/<name>/openvpn/` | The imported profile (`profile.source.conf`), its certificate and key files, and the generated `profile.conf` |
 | `profiles/<name>/openvpn_user`, `openvpn_password` | Credentials |
 | `profiles/<name>/.tunnel.lock` | The tunnel lock |
+| `events.log` | Recent events for the diagnostics report |
 | `Browsers/<bundle id>/` | A browser's separate SiteHop profile, such as `Browsers/com.google.Chrome/` |
+
+**Events and diagnostics.** SiteHop notes starts and quits, connections, server switches, and network and Docker changes in `events.log`, one JSON object per line. The app and the command-line tools share it, and it outlives a crash. Past 64 KB it keeps the newer half. It stores no names, addresses or error messages: a VPN is its local port, a server its number in the list at that moment, and a reason one of a fixed set of codes. The report is built the same way: what Docker and the profiles say is matched against known values, never copied. Its times are UTC, because a time zone says where the Mac is.
 
 Storage rules:
 

@@ -337,6 +337,11 @@ case "--describe-pull-failure":
     // Reads the output of a failed `docker compose pull` from standard input and prints the message the window would show.
     print(describePullFailure(String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)))
 
+case "--diagnose":
+    // --diagnose [--include-sites]: the report to attach to a bug report. Leaves out names and addresses.
+    guard arguments.dropFirst().allSatisfy({ $0 == "--include-sites" }) else { fail(SetupError("Usage: --diagnose [--include-sites]")) }
+    print(diagnosticsReport(includeSites: arguments.contains("--include-sites")))
+
 case "--clean-up-tunnels":
     let removed = cleanUpLeftoverTunnels()
     print(removed.isEmpty ? "No leftover tunnels (or a Docker engine isn’t running)" : "Removed " + removed.joined(separator: ", "))

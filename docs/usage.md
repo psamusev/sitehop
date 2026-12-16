@@ -49,7 +49,7 @@ When your Mac loses its network, each VPN says **Offline** and the checks wait, 
 
 If Docker stops while your VPNs run, for example when you quit Docker Desktop, each VPN says **Docker isn’t running** and nothing switches servers. SiteHop doesn't start Docker again by itself: when you start it, the VPNs reconnect, and **Try Again** starts it for you.
 
-**Show Details** opens the technical log: the server, each site's result and each step of a server switch. **Copy** copies it for a bug report.
+**Show Details** opens the technical log: the server, each site's result and each step of a server switch. **Copy** copies it. It holds site names and server addresses, so for a bug report use [**Copy Diagnostics**](troubleshooting.md#report-a-bug) instead.
 
 ## Open the browser
 
@@ -63,7 +63,7 @@ With no supported browser installed, a note says so in place of the button. [Req
 
 ![The menu bar menu: each VPN's state, the browser, and SiteHop's commands](images/menu.png)
 
-SiteHop lives in the menu bar. Its icon is green when every VPN works, orange while something is connecting or being checked, red when a site doesn't open or a VPN couldn't connect, and grey when nothing runs. The menu shows each VPN's state (click one to open it in the window), the same browser button as the window, **Open SiteHop…**, **Settings…**, **Check for Updates…** and **Quit SiteHop**.
+SiteHop lives in the menu bar. Its icon is green when every VPN works, orange while something is connecting or being checked, red when a site doesn't open or a VPN couldn't connect, and grey when nothing runs. The menu shows each VPN's state (click one to open it in the window), the same browser button as the window, **Open SiteHop…**, **Settings…**, **Check for Updates…**, **Copy Diagnostics** (a report for [bug reports](troubleshooting.md#report-a-bug)) and **Quit SiteHop**.
 
 The window opens the first time you start SiteHop. After that SiteHop starts in the menu bar with its VPNs connected, and closing the window leaves it running there. Only one SiteHop runs at a time: opening another copy, such as one left in Downloads, brings the running one's window forward instead.
 

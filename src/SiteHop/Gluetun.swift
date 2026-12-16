@@ -68,17 +68,26 @@ enum TunnelLock {
 }
 
 /// `progress` hears about slow steps, such as the first download of the tunnel image, from the calling thread.
-func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool = false,
+/// The outcome goes to the event log unless `logged` is false, as in a server test, which starts one server after another.
+func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool = false, logged: Bool = true,
                   progress: ((String) -> Void)? = nil) throws {
-    try TunnelLock.hold(profile) {
-        try startGluetunLocked(profile: profile, address: address, openEngineApp: openEngineApp, progress: progress)
+    do {
+        try TunnelLock.hold(profile) {
+            try startGluetunLocked(profile: profile, address: address, openEngineApp: openEngineApp, progress: progress)
+        }
+    } catch {
+        if logged { EventLog.record(.connectFailed, profile: profile, server: Pool.load(profile).currentNumber, code: EventCode(error)) }
+        throw error
     }
+    if logged { EventLog.record(.connected, profile: profile, server: Pool.load(profile).currentNumber) }
 }
 
 func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?) throws {
     // A settings file from a newer SiteHop, or one that can't be read, has no port or domains we can trust.
-    if let blocker = Settings.blocker(profile) { throw SetupError(blocker) }
-    if let problem = dockerProblem(reuse: true) { throw SetupError(problem) }
+    if let blocker = Settings.blocker(profile) { throw SetupError(blocker, .storedFile) }
+    if let problem = dockerProblem(reuse: true) {
+        throw SetupError(problem, problem == composeMissingMessage ? .composeMissing : problem == composeOutdatedMessage ? .composeOutdated : .dockerMissing)
+    }
     var (compose, environment) = try composeArguments(profile: profile)
     try waitForDockerEngine(openApp: openEngineApp)
     try ensureTunnelImage(compose: compose, environment: environment, progress: progress)
@@ -90,17 +99,17 @@ func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, 
                                timeout: 90, environment: environment)
     guard up.status == 0 else {
         if up.output.contains("port is already allocated") || up.output.contains("address already in use") {
-            throw SetupError("Another program or container already uses port \(port).")
+            throw SetupError("Another program or container already uses port \(port).", .portInUse)
         }
         if up.output.contains("is not a docker command") || up.output.contains("unknown command") {
-            throw SetupError(composeMissingMessage)
+            throw SetupError(composeMissingMessage, .composeMissing)
         }
         let detail = up.output.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
-        throw SetupError("Gluetun did not become healthy. \(detail)")
+        throw SetupError("Gluetun did not become healthy. \(detail)", .unhealthy)
     }
     let published = try dockerCommand(compose + ["port", gluetunService, "8888"], timeout: 8, environment: environment)
     guard published.status == 0, published.output.trimmingCharacters(in: .whitespacesAndNewlines) == "127.0.0.1:\(port)" else {
-        throw SetupError("Gluetun’s local proxy is unavailable at 127.0.0.1:\(port).")
+        throw SetupError("Gluetun’s local proxy is unavailable at 127.0.0.1:\(port).", .proxyUnavailable)
     }
 }
 
@@ -116,6 +125,8 @@ func tunnelImageName() throws -> String {
     }
     throw SetupError("The app’s Gluetun configuration names no image. Rebuild it with build.sh.")
 }
+
+private let registryRefused = "The registry refused the download of the tunnel software"
 
 /// Why a `docker compose pull` failed, in words for the user, with a pointer to the Troubleshooting page.
 func describePullFailure(_ output: String) -> String {
@@ -133,7 +144,7 @@ func describePullFailure(_ output: String) -> String {
         return "The tunnel software couldn’t be downloaded: no internet connection, or the registry can’t be reached. \(advice)"
     }
     if refused.contains(where: text.contains) || text.range(of: refusedStatus, options: .regularExpression) != nil {
-        return "The registry refused the download of the tunnel software (Docker Hub limits or denies some requests). \(advice)"
+        return "\(registryRefused) (Docker Hub limits or denies some requests). \(advice)"
     }
     let detail = output.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
     return "The tunnel software couldn’t be downloaded. \(detail) \(advice)"
@@ -147,7 +158,10 @@ func ensureTunnelImage(compose: [String], environment: [String: String], progres
     let pull = try dockerCommand(compose + ["pull", gluetunService], timeout: 600, environment: environment,
                                  timeoutMessage: "The download of the tunnel software didn’t finish in 10 minutes. "
                                      + "See “The tunnel software doesn’t download” in Troubleshooting.")
-    guard pull.status == 0 else { throw SetupError(describePullFailure(pull.output)) }
+    guard pull.status == 0 else {
+        let message = describePullFailure(pull.output)
+        throw SetupError(message, message.hasPrefix(registryRefused) ? .downloadRefused : .downloadFailed)
+    }
 }
 
 /// The leftover tunnel projects to remove: those the engine lists as `sitehop-…` that no profile with domains owns.
@@ -231,7 +245,7 @@ func testServer(profile: String, address: String, domains: [String], reusing: Re
     // Held across start and check, so no other process moves the tunnel to another server mid-check.
     TunnelLock.hold(profile) {
         do {
-            try startGluetun(profile: profile, address: address, progress: downloadProgress)
+            try startGluetun(profile: profile, address: address, logged: false, progress: downloadProgress)
             report = checkDomainsBlocking(toCheck, port: Settings.load(profile).port)
         } catch {
             failure = error.localizedDescription

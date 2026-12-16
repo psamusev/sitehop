@@ -179,6 +179,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 if !launched.isEmpty { self?.engineAppLaunched() }
             }
         }
+        EventLog.record(.started)
         Settings.ensure()
         reloadProfiles()
         selectProfile(ProfileStore.selected)
@@ -498,6 +499,35 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     @objc private func checkForUpdates() { Updates.shared.checkAndTell() }
 
+    private var copyingDiagnostics = false
+
+    /// Copies the report for a bug report and says so. Also in the menu bar's menu. Docker can take a few seconds to answer.
+    @objc func copyDiagnostics() {
+        guard !copyingDiagnostics else { return }
+        copyingDiagnostics = true
+        let states = Dictionary(statusProfiles().map { ($0.name, $0.state) }, uniquingKeysWith: { first, _ in first })
+        let app = AppDiagnostics(states: states, browser: browserDiagnostics)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let report = diagnosticsReport(app: app)
+            DispatchQueue.main.async {
+                self?.copyingDiagnostics = false
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(report, forType: .string)
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = "Diagnostics copied"
+                alert.informativeText = "Paste them into your bug report. They say how SiteHop, Docker and your VPNs are doing, without passwords, VPN names, site names or server addresses."
+                alert.runModal()
+            }
+        }
+    }
+
+    private var browserDiagnostics: String {
+        guard observedApp?.isTerminated == false else { return "not opened by SiteHop" }
+        guard launchedRoutes != nil else { return "open with the rules of an earlier session" }
+        return routeChange() == nil && !blockingChanged ? "open with the current rules" : "open with older rules"
+    }
+
     private func installMenu() {
         let menu = NSMenu()
         let appMenuItem = NSMenuItem()
@@ -505,6 +535,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
         appMenuItem.submenu?.addItem(withTitle: "About SiteHop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         let updates = appMenuItem.submenu?.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         updates?.target = self
+        let diagnostics = appMenuItem.submenu?.addItem(withTitle: "Copy Diagnostics", action: #selector(copyDiagnostics), keyEquivalent: "")
+        diagnostics?.target = self
         appMenuItem.submenu?.addItem(.separator())
         let settings = appMenuItem.submenu?.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings?.target = self
@@ -590,6 +622,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             dismissQuitQuestion()
         }
         quitting = true
+        EventLog.record(.quit)
         watchTimer?.invalidate()
         status.stringValue = "Stopping the VPNs…"
         var replied = false
@@ -1416,7 +1449,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         var triedWithResult = 0
         let reason = failed.isEmpty ? "you asked to switch away from server \(from)."
             : "\(failed.joined(separator: ", ")) \(failed.count == 1 ? "fails" : "fail") on server \(from)."
+        let cause: EventCode = failed.isEmpty ? .asked : .sitesFailed
         guard !candidates.isEmpty else {
+            EventLog.record(.switchFailed, profile: run.name, code: .noOtherServer)
             setChecking(run, false)
             show(run, shown + ["No other ticked server to try. Test or tick more in Settings → Advanced."])
             return
@@ -1459,13 +1494,18 @@ final class Launcher: NSObject, NSApplicationDelegate {
             let refusing = failed.filter(unclear.contains)
             let note: String
             if let failure {
+                EventLog.record(.switchFailed, profile: run.name, code: .noServerWorks)
                 note = "\(lead)No ticked server worked, and the tunnel didn’t restart: \(failure)"
             } else if let passed {
+                EventLog.record(.switched, profile: run.name, server: pool.number(of: passed.address), from: pool.number(of: from),
+                                code: cause, count: failed.isEmpty ? nil : failed.count)
                 note = "Switched from server \(from) to \(passed.address) because \(reason.prefix(1).lowercased() + reason.dropFirst())"
             } else if !refusing.isEmpty, pool.currentServer?.failed(in: remaining).isEmpty == true {
+                EventLog.record(.switchFailed, profile: run.name, code: .refusedEverywhere)
                 note = "Switching doesn’t help: \(refusing.joined(separator: ", ")) \(refusing.count == 1 ? "answers" : "answer") with an error on all "
                     + "\(candidates.count + 1) servers tried. Using \(current)."
             } else {
+                EventLog.record(.switchFailed, profile: run.name, code: .noServerWorks)
                 // The count includes the server it started on, as the site rows' "N servers tried" does.
                 note = "\(lead)None of the \(candidates.count + 1) servers tried opens every site; "
                     + "using \(current). Test All Servers in Settings → Advanced tries every one."
@@ -1620,6 +1660,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     /// Back online, or on another network, every VPN reconnects and checks its sites again.
     private func networkChanged(online: Bool) {
         offline = !online
+        EventLog.record(online ? .networkBack : .networkLost)
         if online {
             scheduleReconnect("the network changed")
         } else {
@@ -1634,6 +1675,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     /// After sleep the tunnels' connections are usually gone. Offline, the network coming back reconnects them.
     @objc private func didWake() {
+        EventLog.record(.woke)
         guard !onHold else { return }
         scheduleReconnect("the Mac woke from sleep", after: 5)
     }
@@ -1699,6 +1741,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private func engineWentAway() {
         guard !quitting, !engineStopped else { return }
         engineStopped = true
+        EventLog.record(.dockerStopped)
         reconnect?.cancel()
         launchAfterCheck = nil
         for run in activeRuns {
@@ -1720,6 +1763,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 guard let self, started, self.engineStopped, !self.quitting else { return }
                 self.engineStopped = false
+                EventLog.record(.dockerBack)
                 self.reconnectAll("Docker started again")
             }
         }
@@ -1924,6 +1968,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         func poll() {
             if pending.allSatisfy(\.isTerminated) { next(); return }
             guard Date() < deadline else {
+                EventLog.record(.browserFailed, code: .notQuit)
                 finish("The browser didn’t quit. Close its windows, or quit it with ⌘Q, and try again.")
                 return
             }
@@ -2030,6 +2075,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 self.launchedBlocking = opened == nil ? nil : self.launchingBlocking
                 self.updateBrowserTexts()
                 if let error {
+                    EventLog.record(.browserFailed, code: .notOpened)
                     self.finish(error.localizedDescription)
                     return
                 }

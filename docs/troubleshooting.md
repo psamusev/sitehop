@@ -43,6 +43,18 @@ Once the image is on your Mac, later starts don't download it again.
 
 SiteHop removes its tunnels when you stop them or quit. After a crash or force quit, the containers named `sitehop-…` can stay; the next time SiteHop starts with the engine running, it removes those that no VPN with sites owns, such as one you removed. A VPN's own container is reused, not removed. To remove them by hand, run `docker compose ls --all --filter name=sitehop-` and then `docker compose -p <project> down`, or run the `--clean-up-tunnels` [command-line tool](development.md#command-line-tools).
 
+## Report a bug
+
+Choose **Copy Diagnostics** in the menu bar menu, or in the SiteHop menu while a window is open, and paste the report into your [bug report](https://github.com/psamusev/sitehop/issues/new?template=bug.yml). It says how SiteHop, Docker and each VPN are doing, how many sites work, and what happened lately, such as server switches and failed connections. VPNs and servers are numbers; passwords, VPN names, site names and server addresses are left out.
+
+If SiteHop doesn't start, Terminal prints the same report:
+
+```sh
+/Applications/SiteHop.app/Contents/MacOS/SiteHop --diagnose
+```
+
+Add `--include-sites` if you're fine with sharing the names of your sites.
+
 ## Compare routes by hand
 
 For the technically minded: whether a site answers through the VPN and directly. In Terminal, with the VPN's local port from **Show Details**:
