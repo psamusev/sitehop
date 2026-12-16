@@ -36,8 +36,17 @@ final class Tunnel {
             DispatchQueue.main.async {
                 guard current == self.generation else { return }
                 self.settle(failure)
+                if failure != nil { self.removeFailed(current) }
             }
         }
+    }
+
+    /// Removes the container of a start that failed. Left running, it would keep answering on the tunnel's port with
+    /// errors, and the browser falls back to the normal connection only when nothing answers there.
+    private func removeFailed(_ current: Int) {
+        guard current == generation else { return }
+        let profile = profile
+        queue.async { try? stopGluetun(profile: profile) }
     }
 
     /// A progress callback for the operation `current`, safe from any thread; it is ignored once another operation took over.
@@ -99,6 +108,7 @@ final class Tunnel {
                 guard current == self.generation else { return }
                 self.settle(failure)
                 completion(passed, failure)
+                if failure != nil { self.removeFailed(current) }
             }
         }
     }

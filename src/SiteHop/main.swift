@@ -28,7 +28,7 @@ switch arguments.first {
 case "--print-pac":
     do {
         let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
-        print(try makePAC(parseDomains(input)))
+        print(try makePAC(parseDomains(input), blocking: blocksSitesWithoutVPN))
     } catch { fail(error) }
 
 case "--list-profiles":
@@ -67,7 +67,7 @@ case "--set-domains":
 
 case "--print-profiles-pac":
     // The PAC the browser gets: every profile's domains, each to its own tunnel's port.
-    do { print(try makePAC(routes: routes(Settings.active()))) } catch { fail(error) }
+    do { print(try makePAC(routes: routes(Settings.active()), blocking: blocksSitesWithoutVPN)) } catch { fail(error) }
 
 case "--print-browser-arguments":
     // --print-browser-arguments usual|separate: the arguments the browser is launched with, one per line.
@@ -75,7 +75,7 @@ case "--print-browser-arguments":
         guard arguments.count > 1, let mode = BrowserMode(rawValue: arguments[1]) else {
             throw SetupError("Usage: --print-browser-arguments usual|separate")
         }
-        let pac = try makePAC(routes: routes(Settings.active()))
+        let pac = try makePAC(routes: routes(Settings.active()), blocking: blocksSitesWithoutVPN)
         print(Browser.known[0].arguments(mode: mode, pac: pac).joined(separator: "\n"))
     } catch { fail(error) }
 

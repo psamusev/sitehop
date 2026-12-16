@@ -50,6 +50,10 @@ function pacRouter(text) {
   return (host) => sandbox.FindProxyForURL(`https://${host}/`, host);
 }
 
+/** Arguments that set the choice in Settings for one run, whatever is saved on this Mac: what listed sites do when their VPN is off. */
+const blockSites = ['-BlockSitesWithoutVPN', 'YES'];
+const openSites = ['-BlockSitesWithoutVPN', 'NO'];
+
 /** A profile with certificate files next to it, Windows line endings and an inline block. */
 const sampleProfile = [
   'client', 'remote vpn.example.net 443', 'proto tcp', 'auth-user-pass /etc/secret.txt',
@@ -58,4 +62,4 @@ const sampleProfile = [
 ].join('\r\n');
 const sampleFiles = ['ca.crt', 'certs/client one.crt', 'client.key', 'ta.key'];
 
-export { executable, workspace, write, zip, mode, pacRouter, sampleProfile, sampleFiles };
+export { executable, workspace, write, zip, mode, pacRouter, blockSites, openSites, sampleProfile, sampleFiles };
