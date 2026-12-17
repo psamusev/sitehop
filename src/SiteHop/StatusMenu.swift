@@ -199,6 +199,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         update.target = self
         update.isEnabled = launcher.menuActionsEnabled
         menu.addItem(update)
+
+        let diagnostics = NSMenuItem(title: "Copy Diagnostics", action: #selector(copyDiagnostics), keyEquivalent: "")
+        diagnostics.target = self
+        menu.addItem(diagnostics)
         menu.addItem(.separator())
 
         // Terminating goes through the launcher's quit handling, which asks about a browser it started.
@@ -224,6 +228,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func checkForUpdates() { Updates.shared.checkAndTell() }
+    @objc private func copyDiagnostics() { launcher.copyDiagnostics() }
     @objc private func downloadUpdate() { Updates.shared.download() }
 
     @objc private func launchBrowser() { launcher.launchFromMenu() }

@@ -283,8 +283,11 @@ enum ProfileStore {
             // the files can't leave a half-deleted profile in it.
             let manager = FileManager.default
             let doomed = profilesDirectory.appendingPathComponent(".deleting-\(UUID().uuidString)", isDirectory: true)
+            let port = Settings.load(name).port
             do {
                 try manager.moveItem(at: directory(for: name), to: doomed)
+                // A later VPN can get this port, and the events before this one aren't its own.
+                EventLog.record(Event(kind: .vpnRemoved, port: port))
             } catch {
                 throw SetupError("The folder of “\(name)” couldn’t be removed: \(error.localizedDescription)")
             }

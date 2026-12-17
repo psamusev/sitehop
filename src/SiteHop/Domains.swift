@@ -5,7 +5,12 @@ let firstProxyPort = 8888
 
 struct SetupError: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    /// What the event log keeps of it, because the message can hold addresses and names.
+    let code: EventCode?
+    init(_ message: String, _ code: EventCode? = nil) {
+        self.message = message
+        self.code = code
+    }
     var errorDescription: String? { message }
 }
 

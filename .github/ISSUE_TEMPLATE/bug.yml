@@ -12,6 +12,12 @@ body:
       description: What you did, what you expected and what happened instead.
     validations:
       required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Choose Copy Diagnostics in SiteHop's menu in the menu bar and paste here. The report holds no passwords, VPN names, site names or server addresses. Without it (before 1.1.0, or when SiteHop doesn't start), fill in the fields below.
+      render: text
   - type: input
     id: version
     attributes:
@@ -25,8 +31,6 @@ body:
     attributes:
       label: macOS and Mac
       placeholder: macOS 15.2, Apple silicon
-    validations:
-      required: true
   - type: input
     id: docker
     attributes:

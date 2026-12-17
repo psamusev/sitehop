@@ -65,6 +65,8 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [Gluetun.swift](../src/SiteHop/Gluetun.swift) | Compose projects, per-profile lock, start, stop, server tests |
 | [Tunnel.swift](../src/SiteHop/Tunnel.swift) | One profile's tunnel state for the window |
 | [DomainCheck.swift](../src/SiteHop/DomainCheck.swift) | Loading domains through a tunnel and directly, and the exit lookup |
+| [EventLog.swift](../src/SiteHop/EventLog.swift) | The log of recent events: kinds and reasons as fixed codes |
+| [Diagnostics.swift](../src/SiteHop/Diagnostics.swift) | The report of `--diagnose` and Copy Diagnostics |
 | [Commands.swift](../src/SiteHop/Commands.swift) | Running programs, finding `docker`, waiting for the engine |
 | [Colors.swift](../src/SiteHop/Colors.swift) | Green, orange, red and grey for result lines |
 
@@ -103,6 +105,7 @@ printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty in
 "$exe" --check-domains [name]              # the profile's domains through its tunnel and directly
 "$exe" --exit [name]                       # the running tunnel's exit address and place
 "$exe" --stop-backend [name]
+"$exe" --diagnose [--include-sites]       # the report for a bug report, without names and addresses
 "$exe" --clean-up-tunnels                  # remove sitehop-… tunnels no profile with domains owns; needs the engine running
 ```
 

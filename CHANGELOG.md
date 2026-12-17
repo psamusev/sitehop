@@ -7,6 +7,7 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 ### Added
 
 - **Block listed sites when their VPN is off**, in Settings → Browser, keeps listed sites from loading while their VPN or SiteHop is off.
+- **Copy Diagnostics**, in the app menu and the menu bar menu, copies a report for bug reports: the state of SiteHop, Docker, each VPN and its sites, and recent events. It has no passwords, VPN names, site names or server addresses. `--diagnose` prints the same report in Terminal.
 
 ### Changed
 

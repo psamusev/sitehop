@@ -12,7 +12,7 @@ func resolveIPv4(_ host: String) throws -> [String] {
     hints.ai_socktype = SOCK_STREAM
     var list: UnsafeMutablePointer<addrinfo>?
     guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else {
-        throw SetupError("The VPN server \(host) can’t be found. Check your internet connection.")
+        throw SetupError("The VPN server \(host) can’t be found. Check your internet connection.", .serverNotFound)
     }
     defer { freeaddrinfo(first) }
     var addresses: [String] = []
@@ -28,7 +28,7 @@ func resolveIPv4(_ host: String) throws -> [String] {
         }
         item = current.pointee.ai_next
     }
-    guard !addresses.isEmpty else { throw SetupError("The VPN server \(host) has no IPv4 address.") }
+    guard !addresses.isEmpty else { throw SetupError("The VPN server \(host) has no IPv4 address.", .serverNotFound) }
     return addresses
 }
 
@@ -167,6 +167,10 @@ struct ServerPool: Codable {
     var servers: [PoolServer] = []
     var current: String?
     var currentServer: PoolServer? { servers.first { $0.address == current } }
+    /// The place of the server in use in the list, from 1: what the event log and the diagnostics report call it.
+    var currentNumber: Int? { number(of: current) }
+
+    func number(of address: String?) -> Int? { servers.firstIndex { $0.address == address }.map { $0 + 1 } }
 
     /// Stores a check on the server at `index`. A site that is unclear already stays so when it refuses here too.
     mutating func record(at index: Int, domains: [String], failed: [String], refused: [String: Int], date: Date = Date()) {
@@ -283,6 +287,15 @@ enum Pool {
     /// Host names or addresses on the profile's `remote` lines, in order, outside inline blocks.
     static func remoteHosts(_ source: String) -> [String] {
         var hosts: [String] = []
+        for words in directives(source) where words.count >= 2 && words[0].lowercased() == "remote" && !hosts.contains(words[1]) {
+            hosts.append(words[1])
+        }
+        return hosts
+    }
+
+    /// The words of each line of an OpenVPN profile, outside inline blocks.
+    static func directives(_ source: String) -> [[String]] {
+        var lines: [[String]] = []
         var inlineBlock: String?
         for rawLine in source.components(separatedBy: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -294,10 +307,9 @@ enum Pool {
                 inlineBlock = String(line.dropFirst().dropLast()).lowercased()
                 continue
             }
-            let tokens = line.split(whereSeparator: \.isWhitespace).map(String.init)
-            if tokens.count >= 2, tokens[0].lowercased() == "remote", !hosts.contains(tokens[1]) { hosts.append(tokens[1]) }
+            if !line.isEmpty { lines.append(line.split(whereSeparator: \.isWhitespace).map(String.init)) }
         }
-        return hosts
+        return lines
     }
 
     /// Resolves the profile's host names again. New addresses are added ticked; addresses DNS no longer lists
@@ -413,7 +425,7 @@ func writeRuntimeConfig(profile: String, address: String? = nil) throws -> (fing
     let picked = address.flatMap { address in pool.servers.first { $0.address == address } }
         ?? Pool.choose(pool, domains: Settings.load(profile).domains)
     guard let server = picked else {
-        throw SetupError("No server is ticked for “\(profile)”. Tick at least one in Settings → Advanced.")
+        throw SetupError("No server is ticked for “\(profile)”. Tick at least one in Settings → Advanced.", .noServerTicked)
     }
     pool.current = server.address
     try Pool.save(pool, profile)

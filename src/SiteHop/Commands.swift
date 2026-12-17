@@ -132,7 +132,7 @@ func dockerProblem(reuse: Bool = false) -> String? {
 /// `timeoutMessage` replaces the default "did not respond" text when the command runs out of time.
 func dockerCommand(_ arguments: [String], timeout: TimeInterval, environment: [String: String] = [:],
                    timeoutMessage: String? = nil) throws -> CommandResult {
-    guard let docker = findDocker() else { throw SetupError(dockerMissingMessage) }
+    guard let docker = findDocker() else { throw SetupError(dockerMissingMessage, .dockerMissing) }
     // Compose plugins and credential helpers often sit next to the docker binary.
     let folder = URL(fileURLWithPath: docker).deletingLastPathComponent().path
     var merged = environment
@@ -143,8 +143,8 @@ func dockerCommand(_ arguments: [String], timeout: TimeInterval, environment: [S
         return try runCommand(docker, arguments, timeout: timeout, environment: merged,
                               currentDirectory: FileManager.default.temporaryDirectory)
     } catch let error as SetupError where error.message.hasSuffix("did not respond in time.") {
-        if let timeoutMessage { throw SetupError(timeoutMessage) }
-        throw SetupError("The docker command did not respond in time. Check that a Docker engine is running and try again.")
+        if let timeoutMessage { throw SetupError(timeoutMessage, .downloadTimeout) }
+        throw SetupError("The docker command did not respond in time. Check that a Docker engine is running and try again.", .dockerTimeout)
     }
 }
 
@@ -175,7 +175,7 @@ func waitForDockerEngine(openApp: Bool) throws {
         Thread.sleep(forTimeInterval: 1)
         if dockerEngineAnswers() { return }
     }
-    throw SetupError("A Docker engine isn’t running. Start one so that `docker info` works, then try again. Requirements lists the options.")
+    throw SetupError("A Docker engine isn’t running. Start one so that `docker info` works, then try again. Requirements lists the options.", .engineStopped)
 }
 
 final class ResultBox<T>: @unchecked Sendable {

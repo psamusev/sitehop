@@ -44,6 +44,7 @@ enum Storage {
         if notify == nil { unseen.append(message) }
         lock.unlock()
         FileHandle.standardError.write(Data((message + "\n").utf8))
+        EventLog.record(.fileProblem)
         notify?(message)
     }
 
