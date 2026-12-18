@@ -164,7 +164,7 @@ jobs:
           {
             echo "## Install"
             echo
-            echo "Download the zip for your Mac: \`SiteHop-$VERSION-apple-silicon.zip\` for Apple silicon (M1 and later), \`SiteHop-$VERSION-intel.zip\` for an Intel Mac. **Apple menu → About This Mac** shows which you have. Unzip it and move **SiteHop** to your Applications folder. It needs macOS 13 or later and a Docker engine; see [Requirements]($requirements)."
+            echo "Download the zip for your Mac: \`SiteHop-$VERSION-apple-silicon.zip\` for Apple silicon (M1 and later), \`SiteHop-$VERSION-intel.zip\` for an Intel Mac. **Apple menu → About This Mac** shows which you have. Unzip it and move **SiteHop** to your Applications folder. It needs macOS 15 or later and a Docker engine; see [Requirements]($requirements)."
             echo
             echo "The first time, macOS stops SiteHop from opening: go to **System Settings → Privacy & Security**, click **Open Anyway** next to the SiteHop message, and confirm. Later opens work normally."
             echo

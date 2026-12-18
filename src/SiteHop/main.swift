@@ -236,12 +236,13 @@ case "--check-domains":
         let sites = withoutZones(settings.domains)
         let zones = settings.domains.filter(isZone)
         let done = DispatchSemaphore(value: 0)
-        var report = DomainReport(lines: [], summary: "", failed: [])
+        let checked = ResultBox<DomainReport>()
         checkDomains(sites, port: settings.port) {
-            report = $0
+            checked.value = $0
             done.signal()
         }
         done.wait()
+        let report = checked.value!
         if !sites.isEmpty { print(([report.summary] + report.lines).joined(separator: "\n")) }
         for zone in zones { print("– \(zone): not checked, because it is every \(zone.dropFirst()) site") }
         // Results are stored only when the tunnel answered: a domain passed or refused, or the exit address could be fetched.
@@ -249,8 +250,10 @@ case "--check-domains":
         var answered = report.failed.count < sites.count || !report.refused.isEmpty
         if !answered {
             let exitDone = DispatchSemaphore(value: 0)
-            fetchExit(port: settings.port) { answered = $0 != nil; exitDone.signal() }
+            let address = ResultBox<String>()
+            fetchExit(port: settings.port) { address.value = $0; exitDone.signal() }
             exitDone.wait()
+            answered = address.value != nil
         }
         if answered {
             if FileManager.default.fileExists(atPath: Pool.url(profile).path) { try? Pool.update(profile) { pool in
@@ -274,10 +277,10 @@ case "--exit":
         fail(SetupError("Import an OpenVPN profile first."))
     }
     let done = DispatchSemaphore(value: 0)
-    var exitText: String?
-    fetchExit(port: Settings.load(profile).port) { exitText = $0; done.signal() }
+    let address = ResultBox<String>()
+    fetchExit(port: Settings.load(profile).port) { address.value = $0; done.signal() }
     done.wait()
-    guard let exitText else { fail(SetupError("The exit can’t be found. Is the tunnel of “\(profile)” running?")) }
+    guard let exitText = address.value else { fail(SetupError("The exit can’t be found. Is the tunnel of “\(profile)” running?")) }
     print(exitText)
 
 case "--check-backend":

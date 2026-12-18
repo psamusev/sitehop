@@ -182,8 +182,15 @@ final class ResultBox<T>: @unchecked Sendable {
     var value: T?
 }
 
+extension String {
+    /// The text of a C buffer filled by a system call, up to its first NUL.
+    init(nulTerminated buffer: [CChar]) {
+        self.init(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+}
+
 extension DispatchQueue {
-    func asyncResult<T>(_ operation: @escaping () -> T) -> () -> T {
+    func asyncResult<T>(_ operation: @escaping @Sendable () -> T) -> () -> T {
         let signal = DispatchSemaphore(value: 0)
         let result = ResultBox<T>()
         async {

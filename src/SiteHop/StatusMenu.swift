@@ -63,7 +63,7 @@ struct StatusProfile {
 }
 
 /// The menu bar icon and its menu. The launcher owns the state; this asks for it each time the menu opens or the state changes.
-final class StatusMenu: NSObject, NSMenuDelegate {
+@MainActor final class StatusMenu: NSObject, NSMenuDelegate {
     private unowned let launcher: Launcher
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var shownState: OverallState?
