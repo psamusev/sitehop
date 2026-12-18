@@ -25,6 +25,8 @@ Adding a file under a name that a VPN already has adds it as a new VPN, such as 
 
 Click the **Add a site** row, type a domain such as `example.com` or paste a link, and press **Return**. A site includes its subdomains, so `example.com` also covers `www.example.com` and `shop.example.com`. Remove a site with its **−**, or select it and press **Delete**. Every change is saved at once, and a VPN with no sites is off.
 
+To fix a typo or narrow a site, such as `example.com` to `video.example.com`, edit it in place: double-click it, select it and press **Return**, or right-click it and choose **Edit**. Press **Return** or click elsewhere to save, or **Escape** to keep the site as it was. The edited site keeps its place and is checked again; the other sites keep their results.
+
 SiteHop checks each new site by loading it through the VPN and over your normal connection:
 
 | Status | Meaning |
@@ -33,7 +35,7 @@ SiteHop checks each new site by loading it through the VPN and over your normal 
 | ✗ | It doesn't. The reason is under it, for example when the site doesn't open over your normal connection either and may be down. |
 | ? | The site answers with an error, such as 403, on every server SiteHop tried. Some sites and file hosts do that at their home page and still work, others block VPNs, so try it in the browser. |
 | Spinner | It is being checked. |
-| – | Not checked yet, or the VPN isn't connected. A [whole zone](#whole-zones) always shows it. |
+| Dashed circle | Not checked yet, or the VPN isn't connected. A [whole zone](#whole-zones) always shows it. |
 
 If a page opens but parts of it don't work, the site probably loads them from another domain. Add that domain as a site too.
 

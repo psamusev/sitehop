@@ -23,6 +23,26 @@ func statusDot(_ color: NSColor, size: CGFloat = 10) -> NSImage {
     return image
 }
 
+/// An outlined circle of a few long dashes: a site with no result. Long dashes keep it from looking like a radio
+/// button, and the outline from looking like the remove button. A template, so it takes the image view's tint.
+func dashedCircle(size: CGFloat = 16) -> NSImage {
+    let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+        let lineWidth: CGFloat = 1.5
+        let path = NSBezierPath(ovalIn: rect.insetBy(dx: 1.5, dy: 1.5))
+        path.lineWidth = lineWidth
+        // Eight dashes with gaps as long as they look. Round ends add half the line width to each end of a dash, so
+        // that much moves from the dash to the gap.
+        let step = path.bounds.width * .pi / 8
+        path.setLineDash([step / 2 - lineWidth, step / 2 + lineWidth], count: 2, phase: 0)
+        path.lineCapStyle = .round
+        NSColor.black.setStroke()
+        path.stroke()
+        return true
+    }
+    image.isTemplate = true
+    return image
+}
+
 /// How a site is doing on its VPN, as its row shows it.
 enum SiteState: Equatable {
     case works, fails, checking, unchecked
@@ -43,14 +63,20 @@ struct SiteRow: Equatable {
     var noteIsWarning = false
 }
 
-/// A table that reports the Delete key, for removing the selected row.
+/// A table that reports the Delete key, for removing the selected row, and Return, for editing it.
 final class KeyTable: NSTableView {
     var onDelete: ((Int) -> Void)?
+    var onReturn: ((Int) -> Void)?
 
     override func keyDown(with event: NSEvent) {
         // Delete (backspace) and forward delete.
         if event.keyCode == 51 || event.keyCode == 117, selectedRow >= 0, let onDelete {
             onDelete(selectedRow)
+            return
+        }
+        // Return and the keypad's Enter, as in Finder.
+        if event.keyCode == 36 || event.keyCode == 76, selectedRow >= 0, let onReturn {
+            onReturn(selectedRow)
             return
         }
         super.keyDown(with: event)
@@ -245,8 +271,29 @@ final class AddSiteRow: NSStackView {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
 }
 
-/// The sites of one VPN, one row each with its status, and an "Add a site" row at the end.
-@MainActor final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+/// A site row, whose name turns into a field while the site is edited.
+final class SiteCell: NSTableCellView {
+    let name = NSTextField(labelWithString: "")
+    /// Lets the name take the row's free width while it is a field.
+    var editingConstraints: [NSLayoutConstraint] = []
+
+    var isEditing = false {
+        didSet {
+            name.isEditable = isEditing
+            name.isSelectable = isEditing
+            name.drawsBackground = isEditing
+            name.backgroundColor = .textBackgroundColor
+            name.focusRingType = isEditing ? .exterior : .none
+            name.lineBreakMode = isEditing ? .byClipping : .byTruncatingTail
+            NSLayoutConstraint.deactivate(editingConstraints)
+            if isEditing { NSLayoutConstraint.activate(editingConstraints) }
+        }
+    }
+}
+
+/// The sites of one VPN, one row each with its status, and an "Add a site" row at the end. A site is edited by
+/// double-clicking it, pressing Return on it or choosing Edit from its right-click menu.
+@MainActor final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     let view = NSScrollView()
     private let table = KeyTable()
     private let addField = NSTextField()
@@ -257,10 +304,21 @@ final class AddSiteRow: NSStackView {
     /// Returns false when the text isn't a site; the field then keeps it.
     var onAdd: ((String) -> Bool)?
     var onRemove: ((String) -> Void)?
+    /// The old site and the text it was edited to. Returns false when the text isn't a site; the row then shows the old one.
+    var onEdit: ((String, String) -> Bool)?
+
+    /// The site whose row is a field now, and that field. Rows given to `reload` meanwhile wait in `pendingRows`, so a
+    /// refresh doesn't throw away what is typed.
+    private var editingSite: String?
+    private weak var editingCell: SiteCell?
+    private var pendingRows: [SiteRow]?
+    /// Set by Escape, so ending the edit keeps the site as it was.
+    private var cancelling = false
 
     var editable = true {
         didSet {
             guard editable != oldValue else { return }
+            if !editable { cancelEditing() }
             addField.isEnabled = editable
             addButton.isEnabled = editable
             reloadSiteRows()
@@ -283,6 +341,13 @@ final class AddSiteRow: NSStackView {
             guard let self, self.editable, self.rows.indices.contains(row) else { return }
             self.onRemove?(self.rows[row].domain)
         }
+        table.onReturn = { [weak self] row in self?.beginEditing(row) }
+        table.target = self
+        table.doubleAction = #selector(rowDoubleClicked)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.delegate = self
+        table.menu = menu
         view.documentView = table
         view.hasVerticalScroller = true
         view.borderType = .noBorder
@@ -309,6 +374,10 @@ final class AddSiteRow: NSStackView {
     }
 
     func reload(_ rows: [SiteRow]) {
+        if editingSite != nil {
+            pendingRows = rows
+            return
+        }
         guard rows != self.rows else { return }
         let sameCount = rows.count == self.rows.count
         self.rows = rows
@@ -368,6 +437,89 @@ final class AddSiteRow: NSStackView {
         }
     }
 
+    @objc private func rowDoubleClicked() { beginEditing(table.clickedRow) }
+
+    /// Right-click on a site: Edit and Remove, showing Return and Delete, which do the same on a selected row.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let row = table.clickedRow
+        guard rows.indices.contains(row), editable, editingSite == nil else { return }
+        for (title, key, action) in [("Edit", "\r", #selector(editClicked(_:))),
+                                     ("Remove", String(UnicodeScalar(NSBackspaceCharacter)!), #selector(removeMenuClicked(_:)))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = []
+            item.target = self
+            item.tag = row
+            menu.addItem(item)
+        }
+    }
+
+    @objc private func editClicked(_ sender: NSMenuItem) { beginEditing(sender.tag) }
+
+    @objc private func removeMenuClicked(_ sender: NSMenuItem) {
+        guard editable, rows.indices.contains(sender.tag) else { return }
+        onRemove?(rows[sender.tag].domain)
+    }
+
+    /// Turns the site's name into a field with the name selected.
+    private func beginEditing(_ row: Int) {
+        guard editable, editingSite == nil, rows.indices.contains(row) else { return }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+        guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? SiteCell else { return }
+        editingSite = rows[row].domain
+        editingCell = cell
+        cell.isEditing = true
+        cell.name.delegate = self
+        view.window?.makeFirstResponder(cell.name)
+        cell.name.currentEditor()?.selectAll(nil)
+    }
+
+    /// Ends an edit and keeps the site as it was, such as when the list stops being editable.
+    private func cancelEditing() {
+        guard editingSite != nil else { return }
+        cancelling = true
+        if view.window?.makeFirstResponder(table) != true { finishEditing() }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard control === editingCell?.name else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.cancelOperation(_:)):
+            cancelEditing()
+            return true
+        case #selector(NSResponder.insertNewline(_:)):
+            // Saved by ending the edit; the row stays selected, so Return edits it again.
+            view.window?.makeFirstResponder(table)
+            return true
+        default:
+            return false
+        }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField, field === editingCell?.name else { return }
+        finishEditing()
+    }
+
+    /// Saves what is typed, unless Escape ended the edit, then applies the rows that came in meanwhile.
+    private func finishEditing() {
+        guard let old = editingSite else { return }
+        let cell = editingCell
+        let text = cell?.name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let save = !cancelling && !text.isEmpty && text != old
+        editingSite = nil
+        editingCell = nil
+        cancelling = false
+        cell?.isEditing = false
+        cell?.name.stringValue = old
+        if save, onEdit?(old, text) != true { NSSound.beep() }
+        if let pending = pendingRows {
+            pendingRows = nil
+            reload(pending)
+        }
+    }
+
     @objc private func removeClicked(_ sender: NSButton) {
         guard rows.indices.contains(sender.tag) else { return }
         onRemove?(rows[sender.tag].domain)
@@ -407,10 +559,11 @@ final class AddSiteRow: NSStackView {
                 case .works: return ("checkmark.circle.fill", .systemGreen)
                 case .fails: return ("xmark.circle.fill", .systemRed)
                 case .unclear: return ("questionmark.circle.fill", .secondaryLabelColor)
-                default: return ("minus", .tertiaryLabelColor)
+                default: return ("", .secondaryLabelColor)
                 }
             }()
-            let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+            let image = NSImageView(image: symbol.isEmpty ? dashedCircle()
+                                    : NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
             image.contentTintColor = color
             icon = image
         }
@@ -425,7 +578,9 @@ final class AddSiteRow: NSStackView {
             case .zone: return "Not checked"
             }
         }())
-        let name = NSTextField(labelWithString: site.domain)
+        let cell = SiteCell()
+        let name = cell.name
+        name.stringValue = site.domain
         name.font = .systemFont(ofSize: 13)
         name.lineBreakMode = .byTruncatingTail
         let text = NSStackView(views: [name])
@@ -448,8 +603,14 @@ final class AddSiteRow: NSStackView {
         remove.toolTip = "Remove \(site.domain)"
         remove.tag = row
         remove.isHidden = !editable
+        if editable {
+            // VoiceOver lists Edit with the row's actions, next to the right-click menu.
+            cell.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "Edit") { [weak self] in
+                self?.beginEditing(row)
+                return true
+            }])
+        }
         // Pinned to the cell's edges, so − stays at the right whatever the text.
-        let cell = NSTableCellView()
         for view in [icon, text, remove] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(view)
@@ -465,6 +626,10 @@ final class AddSiteRow: NSStackView {
             remove.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
             remove.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
+        cell.editingConstraints = [
+            text.trailingAnchor.constraint(equalTo: remove.leadingAnchor, constant: -8),
+            name.widthAnchor.constraint(equalTo: text.widthAnchor),
+        ]
         return cell
     }
 }
