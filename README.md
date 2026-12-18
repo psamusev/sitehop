@@ -21,7 +21,7 @@ A regular VPN app or OpenVPN client moves your whole Mac, usually to one country
 
 You need:
 
-- macOS 13 or later, on a Mac with Apple silicon or Intel;
+- macOS 15 or later, on a Mac with Apple silicon or Intel;
 - a Docker engine with `docker compose`, running: Docker Desktop, OrbStack, Colima or similar;
 - a Chromium-based browser: Chrome, Edge, Brave, Vivaldi or another;
 - an OpenVPN profile from your VPN provider (`.ovpn` or `.zip`), with its username and password if it uses them.

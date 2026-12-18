@@ -1,7 +1,7 @@
 import Foundation
 
-/// Starts one profile's Gluetun and tells waiters when it is ready. Main thread only.
-final class Tunnel {
+/// Starts one profile's Gluetun and tells waiters when it is ready. Main thread only; the work runs on its own queue.
+@MainActor final class Tunnel {
     enum State { case idle, starting, ready, failed(String) }
 
     let profile: String
@@ -11,7 +11,7 @@ final class Tunnel {
     private(set) var note: String?
     private var started = false
     private var generation = 0
-    private var waiters: [(String?) -> Void] = []
+    private var waiters: [@MainActor (String?) -> Void] = []
     private let queue: DispatchQueue
 
     init(profile: String) {
@@ -29,9 +29,9 @@ final class Tunnel {
         note = nil
         state = .starting
         let profile = profile
+        let report = noteReporter(current)
         queue.async {
             var failure: String?
-            let report = self.noteReporter(current)
             do { try startGluetun(profile: profile, openEngineApp: true, progress: report) } catch { failure = error.localizedDescription }
             DispatchQueue.main.async {
                 guard current == self.generation else { return }
@@ -50,7 +50,7 @@ final class Tunnel {
     }
 
     /// A progress callback for the operation `current`, safe from any thread; it is ignored once another operation took over.
-    private func noteReporter(_ current: Int) -> (String) -> Void {
+    private func noteReporter(_ current: Int) -> @Sendable (String) -> Void {
         { text in
             DispatchQueue.main.async { if current == self.generation { self.note = text; self.onChange?(self.state) } }
         }
@@ -65,7 +65,7 @@ final class Tunnel {
     }
 
     /// Calls back with nil once the tunnel is ready, or with an error message.
-    func whenReady(_ completion: @escaping (String?) -> Void) {
+    func whenReady(_ completion: @escaping @MainActor (String?) -> Void) {
         switch state {
         case .ready:
             completion(nil)
@@ -82,8 +82,8 @@ final class Tunnel {
     /// `progress` and `completion` run on the main thread. Starting or stopping the tunnel abandons the run.
     func testServers(_ addresses: [String], domains: [String], stopAtFirstPass: Bool, tickReachable: Bool,
                      reusing: ReusedResults = .none,
-                     progress: @escaping (_ index: Int, _ address: String, _ result: PoolServer?) -> Void,
-                     completion: @escaping (_ passed: PoolServer?, _ failure: String?) -> Void) {
+                     progress: @escaping @MainActor (_ index: Int, _ address: String, _ result: PoolServer?) -> Void,
+                     completion: @escaping @MainActor (_ passed: PoolServer?, _ failure: String?) -> Void) {
         generation += 1
         let current = generation
         let profile = profile
@@ -92,7 +92,7 @@ final class Tunnel {
         state = .starting
         let report = noteReporter(current)
         queue.async {
-            let stale = { DispatchQueue.main.sync { current != self.generation } }
+            let stale = { DispatchQueue.main.sync { MainActor.assumeIsolated { current != self.generation } } }
             let before = Pool.load(profile).current
             let passed = runServerTests(profile: profile, addresses: addresses, domains: domains,
                                         stopAtFirstPass: stopAtFirstPass, reusing: reusing, shouldStop: stale,
@@ -113,7 +113,7 @@ final class Tunnel {
         }
     }
 
-    func stop(completion: @escaping () -> Void) {
+    func stop(completion: @escaping @MainActor () -> Void) {
         generation += 1
         note = nil
         let pending = waiters
@@ -125,7 +125,7 @@ final class Tunnel {
         let profile = profile
         queue.async {
             try? stopGluetun(profile: profile)
-            DispatchQueue.main.async(execute: completion)
+            DispatchQueue.main.async { completion() }
         }
     }
 }

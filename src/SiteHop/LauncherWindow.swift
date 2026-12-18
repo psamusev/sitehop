@@ -9,7 +9,7 @@ let watchInterval: TimeInterval = 10 * 60
 let windowShownKey = "WindowShown"
 
 /// One profile's tunnel and the state of its domain check. Main thread only.
-final class ProfileRun {
+@MainActor final class ProfileRun {
     let name: String
     let tunnel: Tunnel
     var checking = false
@@ -50,7 +50,7 @@ final class ProfileRun {
     var isActive: Bool { !settings.domains.isEmpty }
 }
 
-final class Launcher: NSObject, NSApplicationDelegate {
+@MainActor final class Launcher: NSObject, NSApplicationDelegate {
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 540),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
@@ -122,7 +122,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private var systemQuitUntil: Date?
     private var systemQuit: Bool { systemQuitUntil.map { $0 > Date() } ?? false }
     /// Replies once to the terminate request that waits for the tunnels; nil when no quit is waiting.
-    private var replyToTerminate: (() -> Void)?
+    private var replyToTerminate: (@MainActor () -> Void)?
     private var systemQuitTimeoutScheduled = false
     private let timeFormat: DateFormatter = {
         let format = DateFormatter()
@@ -171,7 +171,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
                                                            name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         // Engine apps such as Docker Desktop are menu bar apps, which get no launch or quit notifications;
         // the list of running apps still changes for them.
-        engineAppsWatch = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { [weak self] _, change in
+        // Not tied to the main actor: the change may come on any thread, so the handler goes to the main queue itself.
+        engineAppsWatch = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { @Sendable [weak self] _, change in
             let ids = { (apps: [NSRunningApplication]?) in (apps ?? []).compactMap(\.bundleIdentifier).filter(engineApps.contains) }
             let launched = ids(change.newValue), quit = ids(change.oldValue)
             DispatchQueue.main.async {
@@ -216,7 +217,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)), name: NSWindow.willCloseNotification, object: nil)
         // Tunnels that nothing owns (after a crash or force quit) are removed, but only if the engine already runs.
         DispatchQueue.global(qos: .utility).async { cleanUpLeftoverTunnels() }
-        watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in self?.watch() }
+        // A timer scheduled here fires on the main run loop.
+        watchTimer = Timer.scheduledTimer(withTimeInterval: watchInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watch() }
+        }
         network.onChange = { [weak self] online in self?.networkChanged(online: online) }
         network.start()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
@@ -627,7 +631,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         watchTimer?.invalidate()
         status.stringValue = "Stopping the VPNs…"
         var replied = false
-        let reply = { [weak self] in
+        let reply: @MainActor () -> Void = { [weak self] in
             guard !replied else { return }
             replied = true
             self?.replyToTerminate = nil
@@ -699,7 +703,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 
-    private func reopenWithoutRules(_ browser: Browser, then next: @escaping () -> Void) {
+    private func reopenWithoutRules(_ browser: Browser, then next: @escaping @MainActor () -> Void) {
         guard !systemQuit, let url = browser.url else { next(); return }
         let options = NSWorkspace.OpenConfiguration()
         options.arguments = ["--restore-last-session"]
@@ -1355,7 +1359,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 self.show(run, header + ["Checking \(targets.count) domain\(targets.count == 1 ? "" : "s") through the tunnel…"]
                           + self.storedLines(run, domains, checking: Set(targets)))
             }
-            checkDomains(targets, port: run.settings.port) { report in
+            checkDomains(targets, port: run.settings.port) { [targets] report in
                 DispatchQueue.main.async {
                     // A check that ran while the network went or changed says nothing about the sites.
                     guard self.runs[run.name] === run, run.networkGeneration == generation else { return }
@@ -1405,7 +1409,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                         return
                     }
                     // Sites fail on every server while the engine is gone, so it is asked first.
-                    DispatchQueue.global(qos: .userInitiated).async {
+                    DispatchQueue.global(qos: .userInitiated).async { [report, shown] in
                         let engineUp = dockerEngineAnswers()
                         DispatchQueue.main.async {
                             guard self.runs[run.name] === run, run.networkGeneration == generation, run.isActive else { return }
@@ -2088,7 +2092,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 // profile or another browser) comes back without the rules, with its tabs, as when SiteHop quits.
                 let leftUsual: Browser? = self.observedApp?.isTerminated == false && self.observedMode == .usual
                     && !(mode == .usual && self.observedBrowser == browser) ? self.observedBrowser : nil
-                let open = { self.openBrowser(browser, at: app, mode: mode, script: script) }
+                let open: @MainActor () -> Void = { self.openBrowser(browser, at: app, mode: mode, script: script) }
                 guard !toQuit.isEmpty else { open(); return }
                 self.status.stringValue = "Quitting \(leftUsual?.name ?? browser.name)…"
                 self.quit(toQuit) {

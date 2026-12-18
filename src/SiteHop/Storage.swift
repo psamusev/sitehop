@@ -32,9 +32,10 @@ enum Storage {
     private static let lock = NSLock()
     /// Serializes reading, moving aside and writing files within this process.
     private static let fileLock = NSRecursiveLock()
-    private static var reported = Set<String>()
-    private static var unseen: [String] = []
-    private static var listener: ((String) -> Void)?
+    // These three are read and changed only while holding lock.
+    nonisolated(unsafe) private static var reported = Set<String>()
+    nonisolated(unsafe) private static var unseen: [String] = []
+    nonisolated(unsafe) private static var listener: (@Sendable (String) -> Void)?
 
     /// Says on the command line, and in the window once it listens, what happened to a profile's file. Each message once.
     static func report(_ message: String) {
@@ -49,7 +50,7 @@ enum Storage {
     }
 
     /// Starts listening and returns the messages from before, atomically, so none is lost or shown twice.
-    static func listen(_ handler: @escaping (String) -> Void) -> [String] {
+    static func listen(_ handler: @escaping @Sendable (String) -> Void) -> [String] {
         lock.lock()
         defer { lock.unlock() }
         listener = handler

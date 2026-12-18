@@ -3,7 +3,7 @@ import Network
 
 /// Follows the Mac's network through macOS's own events (no polling) and reports, on the main thread, when it goes,
 /// comes back or moves to another network (another Wi-Fi, Ethernet). Main thread only.
-final class NetworkWatch {
+@MainActor final class NetworkWatch {
     /// Whether the Mac has a usable network, as far as is known. True until macOS says otherwise.
     private(set) var online = true
     /// Called with `online` when the network goes or comes back, and with true when it moves to another network.
@@ -15,7 +15,8 @@ final class NetworkWatch {
     private var pending: DispatchWorkItem?
 
     func start() {
-        monitor.pathUpdateHandler = { [weak self] path in
+        // Runs on the monitor's own queue, so it must not take the main actor's isolation.
+        monitor.pathUpdateHandler = { @Sendable [weak self] path in
             let addresses = NetworkWatch.physicalAddresses(path)
             // A VPN app that routes the whole Mac keeps its own interface, and so the path, "satisfied" after the
             // Wi-Fi goes. Only a Wi-Fi, Ethernet or cellular interface with an address is a network.
@@ -47,7 +48,7 @@ final class NetworkWatch {
 
     /// The IPv4 addresses of the path's Wi-Fi, Ethernet and cellular interfaces, such as "en0 192.168.0.196", which
     /// change when the Mac joins another network. An interface with only a routable IPv6 address counts by its name.
-    private static func physicalAddresses(_ path: NWPath) -> [String] {
+    nonisolated private static func physicalAddresses(_ path: NWPath) -> [String] {
         let physical: [NWInterface.InterfaceType] = [.wifi, .wiredEthernet, .cellular]
         let names = Set(path.availableInterfaces.filter { physical.contains($0.type) }.map(\.name))
         guard !names.isEmpty else { return [] }
@@ -64,7 +65,7 @@ final class NetworkWatch {
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0
             else { continue }
-            let text = String(cString: host)
+            let text = String(nulTerminated: host)
             // Self-assigned addresses mean no network was joined.
             if family == AF_INET, !text.hasPrefix("169.254.") { found.insert("\(name) \(text)") }
             // IPv6 privacy addresses rotate, so they would look like a new network; the interface's name stands in.

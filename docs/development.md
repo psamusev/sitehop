@@ -8,10 +8,10 @@ Everything in [Requirements](requirements.md), plus:
 
 | Tool | Why | Install | Check |
 | --- | --- | --- | --- |
-| Xcode Command Line Tools with Swift 5.7 or later | `swiftc` compiles the app; `codesign` signs it. The full Xcode app also works but isn't needed | `xcode-select --install` | `swiftc --version` |
+| Xcode Command Line Tools with Swift 6.0 or later | `swiftc` compiles the app; `codesign` signs it. The full Xcode app also works but isn't needed | `xcode-select --install` | `swiftc --version` |
 | Node.js 24 or later | Runs the end-to-end tests with its built-in test runner; nothing to install with npm. Not needed to build or for the unit tests | [nodejs.org](https://nodejs.org/) or `brew install node` | `node --version` |
 | Swift Testing | Runs the unit tests (`npm run test:unit`). Included in the Command Line Tools and in Xcode 16 or later; XCTest isn't used | Part of the tools above | `swift test --help` |
-| [VS Code](https://code.visualstudio.com/) with the Swift and LLDB DAP extensions (optional) | Editing with completion, the build, test and run tasks, and debugging. `Package.swift` needs Swift 5.9 or later | [code.visualstudio.com](https://code.visualstudio.com/) | `code --version` |
+| [VS Code](https://code.visualstudio.com/) with the Swift and LLDB DAP extensions (optional) | Editing with completion, the build, test and run tasks, and debugging. `Package.swift` needs Swift 6.0 or later | [code.visualstudio.com](https://code.visualstudio.com/) | `code --version` |
 
 There is no Xcode project or third-party dependency: the app is a set of Swift files built with Apple's frameworks into one module. `Package.swift` lets editors index the sources and builds the unit tests; it doesn't build the app. Tested with Swift 6.4 and Node.js 24.
 
@@ -70,6 +70,8 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [Commands.swift](../src/SiteHop/Commands.swift) | Running programs, finding `docker`, waiting for the engine |
 | [Colors.swift](../src/SiteHop/Colors.swift) | Green, orange, red and grey for result lines |
 
+The app and the unit tests compile in the Swift 6 language mode, so the compiler checks which thread touches what. The window, the menu, Settings, each profile's run and tunnel, the network watch and update checks are `@MainActor`. Work on other queues reaches them through `DispatchQueue.main.async`. A callback that runs on another queue is `@Sendable`, and one that runs on the main thread is `@MainActor`. State shared across queues is guarded by a lock and marked `nonisolated(unsafe)`, with a comment that names the lock.
+
 ## Build
 
 ```sh
@@ -77,7 +79,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 codesign --verify --strict bin/SiteHop.app
 ```
 
-`build.sh` compiles every file in [src/SiteHop/](../src/SiteHop/) for `arm64`, or the `ARCH` you give, with a macOS 13 deployment target, adds [src/Info.plist](../src/Info.plist), the icon and [gluetun/compose.yaml](../gluetun/compose.yaml), signs the bundle ad hoc, and copies it to `bin/SiteHop.app`. Quit a running SiteHop and open it again after a build to use the new version.
+`build.sh` compiles every file in [src/SiteHop/](../src/SiteHop/) for `arm64`, or the `ARCH` you give, in the Swift 6 language mode with a macOS 15 deployment target, adds [src/Info.plist](../src/Info.plist), the icon and [gluetun/compose.yaml](../gluetun/compose.yaml), signs the bundle ad hoc, and copies it to `bin/SiteHop.app`. Quit a running SiteHop and open it again after a build to use the new version.
 
 `DEBUG=1 ./build.sh` builds without optimization and writes the debug symbols to `bin/SiteHop.app.dSYM`, where the debugger finds them.
 

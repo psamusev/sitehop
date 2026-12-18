@@ -241,12 +241,17 @@ enum ProfileStore {
         }
     }
 
-    private static var coveredExistingProfiles = false
+    private static let coveredLock = NSLock()
+    /// Read and changed only while holding coveredLock: names() runs on the main thread and on background queues.
+    nonisolated(unsafe) private static var coveredExistingProfiles = false
 
     /// One pass per launch over profiles imported by an earlier version.
     private static func excludeExistingCredentialsOnce(_ items: [String]) {
-        guard !coveredExistingProfiles else { return }
+        coveredLock.lock()
+        let covered = coveredExistingProfiles
         coveredExistingProfiles = true
+        coveredLock.unlock()
+        guard !covered else { return }
         for item in items where !item.hasPrefix(".") { excludeCredentialsFromBackup(in: directory(for: item)) }
     }
 

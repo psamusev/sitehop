@@ -91,7 +91,7 @@ final class KeyTable: NSTableView {
 }
 
 /// The sidebar: the VPNs with a status dot each, and + and − under them, as in System Settings and Mail.
-final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+@MainActor final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     let view = NSStackView()
     private let table = KeyTable()
     private let buttons = NSSegmentedControl()
@@ -293,7 +293,7 @@ final class SiteCell: NSTableCellView {
 
 /// The sites of one VPN, one row each with its status, and an "Add a site" row at the end. A site is edited by
 /// double-clicking it, pressing Return on it or choosing Edit from its right-click menu.
-final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+@MainActor final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     let view = NSScrollView()
     private let table = KeyTable()
     private let addField = NSTextField()

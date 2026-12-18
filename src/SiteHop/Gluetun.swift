@@ -37,7 +37,8 @@ enum TunnelLock {
         var descriptor: Int32 = -1
     }
     private static let guardLock = NSLock()
-    private static var entries: [String: Entry] = [:]
+    /// Read and changed only while holding guardLock.
+    nonisolated(unsafe) private static var entries: [String: Entry] = [:]
 
     static func hold<T>(_ profile: String, _ body: () throws -> T) rethrows -> T {
         guardLock.lock()
