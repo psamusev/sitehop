@@ -63,6 +63,19 @@ func siteHost(_ text: String) throws -> String {
     return domain
 }
 
+/// The list with `old` changed to what `text` names, in the same place. `text` is read as in "Add a site", so a link
+/// becomes its host. Throws when it isn't a site or names another site of the list; the list is unchanged when it
+/// names `old` again.
+func replaceSite(_ old: String, with text: String, in domains: [String]) throws -> [String] {
+    let site = try siteHost(text)
+    guard let index = domains.firstIndex(of: old) else { throw SetupError("\(old) isn’t in the list anymore.") }
+    guard site != old else { return domains }
+    guard !domains.contains(site) else { throw SetupError("\(site) is in the list already.") }
+    var result = domains
+    result[index] = site
+    return result
+}
+
 /// One rule of the PAC: a domain with its subdomains, or a whole zone such as `*.com`, goes to the proxy on `port`.
 struct Route: Equatable {
     let domain: String
