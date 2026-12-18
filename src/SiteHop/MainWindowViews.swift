@@ -30,7 +30,7 @@ enum SiteState: Equatable {
     case unclear
     /// The VPN isn't connected, so the site can't be checked now.
     case waiting
-    /// A whole zone such as `*.ru`, which has no page to check.
+    /// A whole zone such as `*.com`, which has no page to check.
     case zone
 }
 

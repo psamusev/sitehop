@@ -14,14 +14,14 @@ struct SetupError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// Whether an entry of a site list is a whole zone, such as `*.ru` for every .ru site. A zone has no page to load, so it
+/// Whether an entry of a site list is a whole zone, such as `*.com` for every .com site. A zone has no page to load, so it
 /// is left out wherever sites are checked or counted as checked.
 func isZone(_ domain: String) -> Bool { domain.hasPrefix("*.") }
 
 /// The entries of a site list that can be checked: all but the zones.
 func withoutZones(_ domains: [String]) -> [String] { domains.filter { !isZone($0) } }
 
-/// Parses one domain per line. `*.ru` or `.ru` is the whole zone, kept as `*.ru`; a bare `ru` is an error, so a typo isn't
+/// Parses one domain per line. `*.com` or `.com` is the whole zone, kept as `*.com`; a bare `com` is an error, so a typo isn't
 /// taken for a zone. `*.example.com` is `example.com`, which covers its subdomains anyway. An empty list is allowed only with `allowEmpty`: it turns a profile off.
 func parseDomains(_ text: String, allowEmpty: Bool = false) throws -> [String] {
     var seen = Set<String>()
@@ -39,7 +39,7 @@ func parseDomains(_ text: String, allowEmpty: Bool = false) throws -> [String] {
               labels.count >= (masked ? 1 : 2),
               labels.allSatisfy({ $0.wholeMatch(of: labelPattern) != nil }),
               labels.last?.contains(where: { $0.isASCII && $0.isLetter }) == true else {
-            throw SetupError("Line \(index + 1) needs a domain such as example.com, or *.ru for every .ru site.")
+            throw SetupError("Line \(index + 1) needs a domain such as example.com, or *.com for every .com site.")
         }
         if labels.count == 1 { domain = "*." + domain }
         if seen.insert(domain).inserted { domains.append(domain) }
@@ -58,12 +58,12 @@ func siteHost(_ text: String) throws -> String {
     if let at = site.lastIndex(of: "@") { site = String(site[site.index(after: at)...]) }
     if let colon = site.firstIndex(of: ":") { site = String(site[..<colon]) }
     guard let domain = try? parseDomains(site).first else {
-        throw SetupError("“\(text)” isn’t a site. Type a domain such as example.com, paste a link, or type *.ru for every .ru site.")
+        throw SetupError("“\(text)” isn’t a site. Type a domain such as example.com, paste a link, or type *.com for every .com site.")
     }
     return domain
 }
 
-/// One rule of the PAC: a domain with its subdomains, or a whole zone such as `*.ru`, goes to the proxy on `port`.
+/// One rule of the PAC: a domain with its subdomains, or a whole zone such as `*.com`, goes to the proxy on `port`.
 struct Route: Equatable {
     let domain: String
     let port: Int

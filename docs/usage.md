@@ -41,10 +41,10 @@ When two VPNs list overlapping sites, the more specific one wins: `shop.example.
 
 ### Whole zones
 
-To send every site of a zone through a VPN, type `*.ru` or `.ru`: the list shows it as `*.ru`. `ru` alone isn't accepted, so a typo can't become a zone. For zones in other alphabets, type the encoded form, such as `*.xn--p1ai` for .рф.
+To send every site of a zone through a VPN, type it with `*.` or `.` in front, such as `*.com`, `*.org` or `.net`: the list shows it as `*.net`. `com` alone isn't accepted, so a typo can't become a zone. For zones in other alphabets, type the encoded form, such as `*.xn--ses554g` for .网址.
 
 - A site listed on another VPN still goes through that VPN, because the more specific entry wins.
-- A zone has no page of its own, so SiteHop doesn't check it and it never starts a server switch. With only zones on a VPN, SiteHop checks just that the VPN connects. To have it notice when sites stop opening, add one of them, such as `example.ru`, next to the zone.
+- A zone has no page of its own, so SiteHop doesn't check it and it never starts a server switch. With only zones on a VPN, SiteHop checks just that the VPN connects. To have it notice when sites stop opening, add one of them, such as `example.com`, next to the zone.
 - Only the last part of an address is a zone. `*.example.com` means the same as `example.com`, and `co.uk` counts as a single site, which SiteHop checks and which usually fails.
 
 A zone sends far more through the VPN than a few sites do. All its sites share that VPN's speed and data allowance, and parts of other pages that come from the zone, such as scripts or videos, go through it too. If you need only a few sites, list them instead.

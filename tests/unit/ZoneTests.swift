@@ -2,10 +2,10 @@ import Foundation
 import Testing
 @testable import SiteHop
 
-/// Whole zones such as `*.ru` have no page to load, so they are left out of every check, server test and ranking.
+/// Whole zones such as `*.com` have no page to load, so they are left out of every check, server test and ranking.
 struct ZoneTests {
-    let mixed = ["*.ru", "video.example"]
-    let zonesOnly = ["*.ru", "*.by"]
+    let mixed = ["*.com", "video.example"]
+    let zonesOnly = ["*.com", "*.org"]
     let dayAgo = Date(timeIntervalSinceNow: -25 * 3600)
 
     @Test func everyCheckLeavesZonesOut() {

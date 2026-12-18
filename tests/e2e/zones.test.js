@@ -1,4 +1,4 @@
-// Whole zones such as *.ru: how they are typed and stored, where they route, and that nothing waits for a check of them.
+// Whole zones such as *.com: how they are typed and stored, where they route, and that nothing waits for a check of them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -19,29 +19,29 @@ function withProfiles(t, lists) {
   return { ...context, file, read: (name, kind) => JSON.parse(fs.readFileSync(file(name, kind), 'utf8')) };
 }
 
-test('*.ru and .ru are the whole zone, and a mask over a domain is the domain', (t) => {
-  const { run, read } = withProfiles(t, { Local: '*.ru\n.RU\n.by.\n*.xn--p1ai\n*.video.example\n.other.example\n' });
-  assert.deepEqual(read('Local', 'settings.json').domains, ['*.ru', '*.by', '*.xn--p1ai', 'video.example', 'other.example']);
-  for (const [typed, site] of [['*.ru', '*.ru'], [' .ru ', '*.ru'], ['*.video.example', 'video.example']]) {
+test('*.com and .com are the whole zone, and a mask over a domain is the domain', (t) => {
+  const { run, read } = withProfiles(t, { Local: '*.com\n.COM\n.org.\n*.xn--ses554g\n*.video.example\n.other.example\n' });
+  assert.deepEqual(read('Local', 'settings.json').domains, ['*.com', '*.org', '*.xn--ses554g', 'video.example', 'other.example']);
+  for (const [typed, site] of [['*.com', '*.com'], [' .com ', '*.com'], ['*.video.example', 'video.example']]) {
     assert.equal(run(['--site-host', typed]).stdout.trim(), site, typed);
   }
 });
 
 test('a bare zone and other patterns are errors', (t) => {
-  const { run } = withProfiles(t, { Local: '*.ru\n' });
-  for (const invalid of ['ru', '*', '*.', '*ru', '**.ru', '*.*.ru', '..ru', 'ru.*', '*google*', '*.1', '*.127.0.0.1']) {
+  const { run } = withProfiles(t, { Local: '*.com\n' });
+  for (const invalid of ['com', '*', '*.', '*com', '**.com', '*.*.com', '..com', 'com.*', '*google*', '*.1', '*.127.0.0.1']) {
     assert.equal(run(['--set-domains', 'Local'], invalid).status, 1, invalid);
     assert.equal(run(['--site-host', invalid]).status, 1, invalid);
   }
 });
 
 test('a zone takes every site in it, except one that another VPN lists', (t) => {
-  // "x.ru" is as long as "*.ru", so this also shows that the mask doesn't count as length.
-  const { run } = withProfiles(t, { Zone: '*.ru\n*.xn--p1ai\n', Site: 'x.ru\nmail.ru\n' });
+  // "x.com" is as long as "*.com", so this also shows that the mask doesn't count as length.
+  const { run } = withProfiles(t, { Zone: '*.com\n*.xn--ses554g\n', Site: 'x.com\nmail.com\n' });
   const route = pacRouter(run(['--print-profiles-pac', ...blockSites]).stdout);
-  for (const host of ['video.ru', 'www.video.ru', 'notmail.ru', 'video.xn--p1ai']) assert.equal(route(host), 'PROXY 127.0.0.1:8888', host);
-  for (const host of ['x.ru', 'www.x.ru', 'mail.ru', 'a.mail.ru']) assert.equal(route(host), 'PROXY 127.0.0.1:8889', host);
-  for (const host of ['video.example', 'ru.example', 'video.ru.example', 'guru', 'video.guru']) assert.equal(route(host), 'DIRECT', host);
+  for (const host of ['video.com', 'www.video.com', 'notmail.com', 'video.xn--ses554g']) assert.equal(route(host), 'PROXY 127.0.0.1:8888', host);
+  for (const host of ['x.com', 'www.x.com', 'mail.com', 'a.mail.com']) assert.equal(route(host), 'PROXY 127.0.0.1:8889', host);
+  for (const host of ['video.example', 'com.example', 'video.com.example', 'telecom', 'video.telecom']) assert.equal(route(host), 'DIRECT', host);
 });
 
 test('a zone never counts as unchecked, and a VPN with only zones is on', (t) => {
@@ -52,13 +52,13 @@ test('a zone never counts as unchecked, and a VPN with only zones is on', (t) =>
   pool.servers[0].results = { 'video.example': { ok: true, at: new Date().toISOString().replace(/\.\d+Z$/, 'Z') } };
   write(file('Local', 'servers.json'), JSON.stringify(pool));
 
-  const added = run(['--set-domains', 'Local'], 'video.example\n*.ru\n');
+  const added = run(['--set-domains', 'Local'], 'video.example\n*.com\n');
   assert.match(added.stdout, /1 domain added\./);
   assert.doesNotMatch(added.stdout, /Not checked yet/);
   assert.match(added.stdout, /relaunch it from SiteHop/);
   assert.match(run(['--servers', 'Local']).stdout, /10\.1\.2\.3 {2}ok/);
 
-  assert.equal(run(['--set-domains', 'Local'], '*.ru\n').status, 0);
+  assert.equal(run(['--set-domains', 'Local'], '*.com\n').status, 0);
   const listed = run(['--list-profiles']).stdout;
   assert.match(listed, /Local {2}port 8888 {2}1 domain\n/);
   assert.doesNotMatch(listed, /not checked yet|off/);
@@ -88,18 +88,18 @@ async function checkThrough(t, context) {
 }
 
 test('--check-domains on a VPN with only zones asks for the exit address and never for the zone', async (t) => {
-  const context = withProfiles(t, { Local: '*.ru\n' });
+  const context = withProfiles(t, { Local: '*.com\n' });
   const { status, output, asked } = await checkThrough(t, context);
   assert.equal(status, 1);
-  assert.match(output, /– \*\.ru: not checked, because it is every \.ru site/);
+  assert.match(output, /– \*\.com: not checked, because it is every \.com site/);
   assert.match(output, /doesn’t answer, so the results weren’t saved/);
   assert.ok(asked.length > 0 && asked.every((host) => /^(ipinfo\.io|api\.ipify\.org):443$/.test(host)), asked.join());
 });
 
 test('the diagnostics report counts zones apart and names them only with --include-sites', (t) => {
-  const { run } = withProfiles(t, { Local: '*.ru\nvideo.example\n' });
+  const { run } = withProfiles(t, { Local: '*.com\nvideo.example\n' });
   const report = run(['--diagnose']).stdout;
   assert.match(report, /Sites: 1 \(✓ 0, ✗ 0, \? 0, not checked 1\), and 1 whole zone, never checked/);
-  assert.doesNotMatch(report, /\*\.ru/);
-  assert.match(run(['--diagnose', '--include-sites']).stdout, /– \*\.ru/);
+  assert.doesNotMatch(report, /\*\.com/);
+  assert.match(run(['--diagnose', '--include-sites']).stdout, /– \*\.com/);
 });
