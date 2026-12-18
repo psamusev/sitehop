@@ -14,7 +14,15 @@ struct SetupError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// Parses one domain per line. An empty list is allowed only with `allowEmpty`: it turns a profile off.
+/// Whether an entry of a site list is a whole zone, such as `*.com` for every .com site. A zone has no page to load, so it
+/// is left out wherever sites are checked or counted as checked.
+func isZone(_ domain: String) -> Bool { domain.hasPrefix("*.") }
+
+/// The entries of a site list that can be checked: all but the zones.
+func withoutZones(_ domains: [String]) -> [String] { domains.filter { !isZone($0) } }
+
+/// Parses one domain per line. `*.com` or `.com` is the whole zone, kept as `*.com`; a bare `com` is an error, so a typo isn't
+/// taken for a zone. `*.example.com` is `example.com`, which covers its subdomains anyway. An empty list is allowed only with `allowEmpty`: it turns a profile off.
 func parseDomains(_ text: String, allowEmpty: Bool = false) throws -> [String] {
     var seen = Set<String>()
     var domains: [String] = []
@@ -24,13 +32,16 @@ func parseDomains(_ text: String, allowEmpty: Bool = false) throws -> [String] {
         var domain = line.trimmingCharacters(in: .whitespaces).lowercased()
         if domain.hasSuffix(".") { domain.removeLast() }
         if domain.isEmpty { continue }
+        let masked = domain.hasPrefix("*.") || domain.hasPrefix(".")
+        if masked { domain.removeFirst(domain.hasPrefix("*") ? 2 : 1) }
         let labels = domain.split(separator: ".", omittingEmptySubsequences: false)
         guard domain.utf8.count <= 253,
-              labels.count >= 2,
+              labels.count >= (masked ? 1 : 2),
               labels.allSatisfy({ $0.wholeMatch(of: labelPattern) != nil }),
               labels.last?.contains(where: { $0.isASCII && $0.isLetter }) == true else {
-            throw SetupError("Line \(index + 1) needs a domain such as example.com.")
+            throw SetupError("Line \(index + 1) needs a domain such as example.com, or *.com for every .com site.")
         }
+        if labels.count == 1 { domain = "*." + domain }
         if seen.insert(domain).inserted { domains.append(domain) }
     }
     guard allowEmpty || !domains.isEmpty else { throw SetupError("Enter at least one domain.") }
@@ -47,12 +58,12 @@ func siteHost(_ text: String) throws -> String {
     if let at = site.lastIndex(of: "@") { site = String(site[site.index(after: at)...]) }
     if let colon = site.firstIndex(of: ":") { site = String(site[..<colon]) }
     guard let domain = try? parseDomains(site).first else {
-        throw SetupError("“\(text)” isn’t a site. Type a domain such as example.com, or paste a link.")
+        throw SetupError("“\(text)” isn’t a site. Type a domain such as example.com, paste a link, or type *.com for every .com site.")
     }
     return domain
 }
 
-/// One rule of the PAC: a domain, with its subdomains, goes to the proxy on `port`.
+/// One rule of the PAC: a domain with its subdomains, or a whole zone such as `*.com`, goes to the proxy on `port`.
 struct Route: Equatable {
     let domain: String
     let port: Int
@@ -88,7 +99,8 @@ func makePAC(_ domains: [String], blocking: Bool) throws -> String {
     try makePAC(routes: domains.map { Route(domain: $0, port: firstProxyPort) }, blocking: blocking)
 }
 
-/// The longest matching domain decides, so `video.example.com` in one profile beats `example.com` in another.
+/// The longest matching domain decides, so `video.example.com` in one profile beats `example.com` in another, and both
+/// beat the zone `*.com`.
 ///
 /// With `blocking`, a listed site gets only its proxy, so it doesn't load while nothing listens on the port. Without it,
 /// the normal connection follows. A browser then avoids the failed address for 5 minutes, also when the VPN is back
@@ -96,7 +108,8 @@ func makePAC(_ domains: [String], blocking: Bool) throws -> String {
 /// 10 seconds, which the browser hasn't marked as failed. Browsers resolve `*.localhost` to the loopback themselves,
 /// trying ::1 first, which another program could be using; that is why the plain address comes before it.
 func makePAC(routes: [Route], blocking: Bool) throws -> String {
-    let sorted = routes.enumerated()
+    let sorted = routes.map { Route(domain: isZone($0.domain) ? String($0.domain.dropFirst(2)) : $0.domain, port: $0.port) }
+        .enumerated()
         .sorted { ($0.element.domain.count, -$0.offset) > ($1.element.domain.count, -$1.offset) }
         .map { [$0.element.domain, "\($0.element.port)"] }
     let json = String(decoding: try JSONSerialization.data(withJSONObject: sorted), as: UTF8.self)

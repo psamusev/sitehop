@@ -4,7 +4,7 @@ Send chosen websites through another country's VPN, and leave everything else on
 
 Some websites only work from certain countries. The usual fix, switching your whole Mac to a VPN there, slows down everything else, changes the location every other site sees and clashes with a VPN you already keep on. SiteHop sends only the sites you list through another country's VPN:
 
-- **Per site, not per Mac.** Sites such as `example.com`, with their subdomains, go through the VPN you choose; every other site and every other app keep your normal connection and your existing VPN.
+- **Per site, not per Mac.** Sites such as `example.com`, with their subdomains, or [a whole zone](docs/usage.md#whole-zones) such as `*.com`, go through the VPN you choose; every other site and every other app keep your normal connection and your existing VPN.
 - **Several VPNs at once.** Each VPN has its own list of sites, so some sites can leave through Germany and others through Japan at the same time.
 - **Simple setup.** Add the `.ovpn` or `.zip` file your VPN provider gives you, type the sites, and open your browser. No system settings, browser extensions or proxy configuration to touch.
 - **Keeps itself working.** SiteHop checks that each site opens through its VPN, switches to another server when one stops working, and checks again every 10 minutes and whenever the network changes.

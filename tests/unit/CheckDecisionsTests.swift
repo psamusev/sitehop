@@ -192,22 +192,22 @@ private let yesterday = Date().addingTimeInterval(-recentResultLifetime - 60)
 
 @Suite struct WatchActionTests {
     @Test func aReadyTunnelIsChecked() {
-        #expect(watchAction(state: .ready, checking: false, serverTesting: false) == .check)
+        #expect(watchAction(state: .ready, checking: false, serverTesting: false, domains: ["video.example"]) == .check)
     }
 
     @Test func aFailedTunnelIsRestarted() {
-        #expect(watchAction(state: .failed("Docker stopped"), checking: false, serverTesting: false) == .restart)
+        #expect(watchAction(state: .failed("Docker stopped"), checking: false, serverTesting: false, domains: ["video.example"]) == .restart)
     }
 
     @Test func aTunnelThatIsStartingOrStoppedIsLeftAlone() {
-        #expect(watchAction(state: .starting, checking: false, serverTesting: false) == .nothing)
-        #expect(watchAction(state: .idle, checking: false, serverTesting: false) == .nothing)
+        #expect(watchAction(state: .starting, checking: false, serverTesting: false, domains: ["video.example"]) == .nothing)
+        #expect(watchAction(state: .idle, checking: false, serverTesting: false, domains: ["video.example"]) == .nothing)
     }
 
     @Test func aBusyVPNIsLeftAloneWhateverItsState() {
         for state in [Tunnel.State.ready, .failed("Docker stopped"), .starting, .idle] {
-            #expect(watchAction(state: state, checking: true, serverTesting: false) == .nothing)
-            #expect(watchAction(state: state, checking: false, serverTesting: true) == .nothing)
+            #expect(watchAction(state: state, checking: true, serverTesting: false, domains: ["video.example"]) == .nothing)
+            #expect(watchAction(state: state, checking: false, serverTesting: true, domains: ["video.example"]) == .nothing)
         }
     }
 }

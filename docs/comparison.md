@@ -14,7 +14,7 @@ If you want your whole Mac in another country, or apps other than the browser to
 
 | Option | What moves | Several countries at once | Alongside a VPN you keep on | What you need |
 | --- | --- | --- | --- | --- |
-| **SiteHop** | The sites you list, with their subdomains, in a Chromium-based browser | Yes, one list of sites per VPN | Designed for it, as long as that VPN allows it | A Docker engine, compatible OpenVPN files |
+| **SiteHop** | The sites you list, with their subdomains, or whole zones such as `*.com`, in a Chromium-based browser | Yes, one list of sites per VPN | Designed for it, as long as that VPN allows it | A Docker engine, compatible OpenVPN files |
 | **OpenVPN Connect** | The whole Mac | No, one connection at a time | Usually not: VPNs on one Mac clash over routes and DNS | OpenVPN files |
 | **Tunnelblick** | The whole Mac, or address ranges you set up by hand | Possible, but every connection changes the Mac's own routes and DNS, so they can clash | Usually not, for the same reason | OpenVPN files |
 | **A VPN provider's app** | The whole Mac; some leave chosen apps or addresses out. Windscribe's apps can also include or exclude chosen hostnames | No, one location at a time | Usually not | An account with that provider |
@@ -27,7 +27,7 @@ macOS has no built-in way to send chosen websites through a particular VPN. Its 
 
 ## What SiteHop adds
 
-- **Per site, not per Mac.** Only listed sites and their subdomains go through a VPN. Everything else, including other apps, keeps your normal connection and any VPN you already use.
+- **Per site, not per Mac.** Only listed sites and their subdomains go through a VPN, or every site of a zone you list, such as `*.com`. Everything else, including other apps, keeps your normal connection and any VPN you already use.
 - **Several countries at once.** Each VPN has its own list and runs in its own container, so some sites can go through Germany and others through Japan at the same time without the VPNs touching each other or the Mac's network.
 - **Checks the sites, not just the VPN.** A VPN can be connected while a site still refuses its address: many sites block known VPN servers. SiteHop loads each listed site through its VPN and keeps the result per server. When a site stops working, it switches to another server, preferring ones where the sites passed before. It checks again every 10 minutes and after a network change, and while you're offline or Docker is stopped it waits instead of blaming the servers. [How SiteHop works](how-it-works.md) has the details.
 - **Your provider's own files.** Compatible OpenVPN files from any provider work, without another account, subscription or extension.
