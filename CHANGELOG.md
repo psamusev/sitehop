@@ -8,10 +8,12 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 - **Whole zones.** Type a zone such as `*.com`, `*.org` or `.net` in **Add a site** to send every site in it through a VPN. A zone isn't checked and never makes SiteHop switch servers; a site listed on another VPN still goes through that one.
 - **Block listed sites when their VPN is off**, in Settings → Browser, keeps listed sites from loading while their VPN or SiteHop is off.
+- **Edit a site in place.** Double-click a site, press **Return** on it or right-click it and choose **Edit** to change it, for example to fix a typo, without removing it and adding it again. Only the edited site is checked again.
 - **Copy Diagnostics**, in the app menu and the menu bar menu, copies a report for bug reports: the state of SiteHop, Docker, each VPN and its sites, and recent events. It has no passwords, VPN names, site names or server addresses. `--diagnose` prints the same report in Terminal.
 
 ### Changed
 
+- A site that isn't checked yet shows a dashed circle instead of a dash, so it isn't taken for a remove button.
 - Listed sites now open over your normal connection while their VPN or SiteHop is off, instead of not loading, and go through the VPN again within about 10 seconds of it coming back. To keep them from loading, as before, turn on the new setting.
 
 ### Fixed

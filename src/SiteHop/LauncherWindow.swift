@@ -246,6 +246,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         vpnList.canSwitchServer = { [weak self] name in self?.canSwitchServer(name) ?? false }
         siteList.onAdd = { [weak self] text in self?.addSite(text) ?? false }
         siteList.onRemove = { [weak self] domain in self?.removeSite(domain) }
+        siteList.onEdit = { [weak self] old, text in self?.editSite(old, text) ?? false }
 
         let sidebar = NSVisualEffectView()
         sidebar.material = .sidebar
@@ -767,6 +768,22 @@ final class Launcher: NSObject, NSApplicationDelegate {
             domains.append(site)
             launchAfterCheck = nil
             try saveDomains(parseDomains(domains.joined(separator: "\n"), allowEmpty: true))
+            status.stringValue = ""
+            return true
+        } catch {
+            status.stringValue = error.localizedDescription
+            return false
+        }
+    }
+
+    /// A site edited in its row. Saved like removing the old site and adding the new one in its place, so only the new
+    /// one is checked. False when the text isn't a site or is another listed site; the row then shows the old one.
+    private func editSite(_ old: String, _ text: String) -> Bool {
+        guard let name = selectedName, !busy, !quitting else { return false }
+        do {
+            let domains = try replaceSite(old, with: text, in: Settings.load(name).domains)
+            launchAfterCheck = nil
+            try saveDomains(domains)
             status.stringValue = ""
             return true
         } catch {
