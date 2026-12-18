@@ -90,7 +90,7 @@ The app's executable is also a command-line tool for scripting and diagnosing tu
 ```sh
 exe='bin/SiteHop.app/Contents/MacOS/SiteHop'   # or /Applications/SiteHop.app/Contents/MacOS/SiteHop
 "$exe" --list-profiles                     # profiles with port and domain count; * marks the window's profile
-printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty input turns the profile off
+printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # '*.ru' is a whole zone; empty input turns the profile off
 "$exe" --print-profiles-pac                # the PAC the browser gets, for all profiles
 "$exe" --convert-profile ~/Downloads/vpn.zip [profile-in-zip]   # print the converted config, write nothing
 "$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines; a name in use is replaced
@@ -109,7 +109,7 @@ printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # empty in
 "$exe" --clean-up-tunnels                  # remove sitehop-… tunnels no profile with domains owns; needs the engine running
 ```
 
-`--check-domains` exits with status 1 if a domain fails through the tunnel; one that refuses every server tried doesn't count. `--check-backend`, `--test-servers` and `--stop-backend` exit with status 1 when `docker` or its Compose plugin is missing. Other flags exist only for the tests, such as `--print-browser-arguments`, `--quit-plan`, `--overall-state` and `--check-release`; [main.swift](../src/SiteHop/main.swift) lists them all.
+`--check-domains` exits with status 1 if a domain fails through the tunnel; one that refuses every server tried doesn't count, and a zone such as `*.ru` isn't checked. `--check-backend`, `--test-servers` and `--stop-backend` exit with status 1 when `docker` or its Compose plugin is missing. Other flags exist only for the tests, such as `--print-browser-arguments`, `--quit-plan`, `--overall-state` and `--check-release`; [main.swift](../src/SiteHop/main.swift) lists them all.
 
 ## Test
 

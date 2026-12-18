@@ -196,12 +196,14 @@ private func vpnLines(_ name: String, _ settings: ProfileSettings, state: String
 
     let results = pool.currentServer?.results ?? [:]
     let marks = domains.map { domain -> String in
+        if isZone(domain) { return "–" }
         guard let result = results[domain] else { return "…" }
         return result.ok ? "✓" : result.isUnclear ? "?" : "✗"
     }
     let count = { (mark: String) in marks.filter { $0 == mark }.count }
-    lines.append("Sites: \(domains.count) (✓ \(count("✓")), ✗ \(count("✗")), ? \(count("?")), not checked \(count("…")))")
-    lines.append("Sites last checked: \(domains.compactMap { results[$0]?.at }.max().map(stamp) ?? "never on this server")")
+    let zones = count("–")
+    lines.append("Sites: \(domains.count - zones) (✓ \(count("✓")), ✗ \(count("✗")), ? \(count("?")), not checked \(count("…")))" + (zones > 0 ? ", and \(zones) whole zone\(zones == 1 ? "" : "s"), never checked" : ""))
+    if zones < domains.count { lines.append("Sites last checked: \(domains.compactMap { results[$0]?.at }.max().map(stamp) ?? "never on this server")") }
     if includeSites {
         lines += zip(marks, domains).map { mark, domain in "  \(mark) \(domain)" + (results[domain]?.refused.map { " (HTTP \($0))" } ?? "") }
     }

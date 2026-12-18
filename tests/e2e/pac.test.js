@@ -44,7 +44,7 @@ test('the second name for the proxy changes every 10 seconds, so a browser tries
 });
 
 test('invalid domain lists are rejected', () => {
-  for (const invalid of ['https://video.example', '*.video.example', 'example..com', '127.0.0.1', '']) {
+  for (const invalid of ['https://video.example', '*.*.example', 'example..com', '127.0.0.1', '']) {
     assert.equal(printPAC(invalid).status, 1, invalid);
   }
 });

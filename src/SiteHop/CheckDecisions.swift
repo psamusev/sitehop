@@ -33,9 +33,9 @@ enum CheckScope {
 }
 
 /// The sites a check covers, given the server in use; none when every site has the result its scope asks for.
-/// With no known server, every site. `server` is read only when it is used.
+/// With no known server, every site. Zones are never checked. `server` is read only when it is used.
 func sitesToCheck(_ scope: CheckScope, domains: [String], server: @autoclosure () -> PoolServer?) -> [String] {
-    guard scope != .everySite, let server = server() else { return domains }
+    guard scope != .everySite, let server = server() else { return withoutZones(domains) }
     return scope == .newSites ? server.unchecked(in: domains) : server.withoutRecentPass(in: domains)
 }
 
@@ -43,7 +43,7 @@ func sitesToCheck(_ scope: CheckScope, domains: [String], server: @autoclosure (
 /// to another server meanwhile, needs the whole list checked. `serverChanged` is read only when it is used.
 func sitesToCheckWhenReady(_ scope: CheckScope, planned: [String], domains: [String], wasReady: Bool,
                            serverChanged: @autoclosure () -> Bool) -> [String] {
-    scope != .everySite && (!wasReady || serverChanged()) ? domains : planned
+    scope != .everySite && (!wasReady || serverChanged()) ? withoutZones(domains) : planned
 }
 
 /// Which stored results a server test uses instead of checking those sites again.
@@ -56,15 +56,23 @@ enum ReusedResults {
     case recentPasses
 }
 
-/// The sites a server test checks; none when stored results cover them all.
+/// The sites a server test checks; none when stored results cover them all, or when the list has only zones.
 func sitesToTest(_ domains: [String], on server: PoolServer?, reusing: ReusedResults) -> [String] {
     // A server whose tunnel didn't start has no trustworthy results: everything is checked again.
-    guard let server, server.error == nil else { return domains }
+    guard let server, server.error == nil else { return withoutZones(domains) }
     switch reusing {
-    case .none: return domains
+    case .none: return withoutZones(domains)
     case .recent: return server.unchecked(in: domains, recent: true)
     case .recentPasses: return server.withoutRecentPass(in: domains)
     }
+}
+
+/// Whether a server test has to start the tunnel on `server`: to check sites or, with only zones in the list, to see that
+/// it connects, unless it has done so recently and that result may be used.
+func needsServerTest(_ domains: [String], on server: PoolServer?, reusing: ReusedResults, now: Date = Date()) -> Bool {
+    guard withoutZones(domains).isEmpty else { return !sitesToTest(domains, on: server, reusing: reusing).isEmpty }
+    guard reusing != .none, let server, server.error == nil, let checkedAt = server.checkedAt else { return true }
+    return now.timeIntervalSince(checkedAt) > recentResultLifetime
 }
 
 /// What a finished check does about its failed sites.
@@ -93,15 +101,17 @@ func failureOutcome(failed: [String], downEverywhere: [String], failsOnEveryServ
 /// What the 10-minute watch does for one VPN.
 enum WatchAction: Equatable {
     case check
+    /// The VPN has only zones, so there is no site to check: see that the tunnel still reaches the internet.
+    case checkConnection
     case restart
     case nothing
 }
 
 /// A VPN that is busy checking or testing servers is left alone; a ready tunnel is checked, a failed one restarted.
-func watchAction(state: Tunnel.State, checking: Bool, serverTesting: Bool) -> WatchAction {
+func watchAction(state: Tunnel.State, checking: Bool, serverTesting: Bool, domains: [String]) -> WatchAction {
     guard !checking, !serverTesting else { return .nothing }
     switch state {
-    case .ready: return .check
+    case .ready: return withoutZones(domains).isEmpty ? .checkConnection : .check
     case .failed: return .restart
     default: return .nothing
     }

@@ -791,6 +791,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let pool = Pool.load(run.name)
         let server = pool.servers.first { $0.address == pool.current }
         return domains.map { domain in
+            if isZone(domain) { return "– \(domain): not checked, because it is every \(domain.dropFirst()) site" }
             if checking.contains(domain) { return "◌ \(domain): checking…" }
             guard let result = server?.results[domain] else { return "… \(domain): not checked yet" }
             let when = timeFormat.string(from: result.at)
@@ -912,7 +913,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         return domains.map { domain in
             let result = server?.results[domain]
             let state: SiteState
-            if run.serverTesting || run.checkingDomains.contains(domain) {
+            if isZone(domain) {
+                state = .zone
+            } else if run.serverTesting || run.checkingDomains.contains(domain) {
                 state = .checking
             } else if onHold || !run.tunnel.isReady {
                 state = .waiting
@@ -938,6 +941,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
                     ? "Also in \(others). It goes through this VPN, which comes first."
                     : "Also in \(others), which comes first, so it goes through “\(overlap.profiles[0])”."
                 row.noteIsWarning = true
+            } else if state == .zone {
+                row.note = "Not checked: every \(domain.dropFirst()) site"
             }
             return row
         }
@@ -1258,7 +1263,31 @@ final class Launcher: NSObject, NSApplicationDelegate {
         guard canCheckSites(name) else { return }
         launchAfterCheck = nil
         let run = self.run(name)
-        runDomainCheck(run)
+        if withoutZones(run.settings.domains).isEmpty { checkConnection(run) } else { runDomainCheck(run) }
+    }
+
+    /// For a VPN with only zones, which has no site to check: asks for the exit address through the tunnel. Without an
+    /// answer the tunnel starts again, which shows whether it still connects; the server isn't switched.
+    private func checkConnection(_ run: ProfileRun) {
+        let generation = run.networkGeneration
+        let server = Pool.load(run.name).current
+        fetchExit(port: run.settings.port) { [weak self, weak run] exit in
+            let engineUp = exit != nil || dockerEngineAnswers()
+            DispatchQueue.main.async {
+                guard let self, let run, self.runs[run.name] === run, run.networkGeneration == generation, !self.onHold, !self.quitting,
+                      run.isActive, run.tunnel.isReady, !run.checking, !run.serverTesting,
+                      Pool.load(run.name).current == server else { return }
+                if let exit {
+                    run.exit = exit
+                    run.lastChecked = Date()
+                    self.showTunnelStates()
+                } else if engineUp {
+                    run.tunnel.start()
+                } else {
+                    self.engineWentAway()
+                }
+            }
+        }
     }
 
     /// Confirms a profile's tunnel and domains work before the browser is involved. When a domain fails and
@@ -1292,6 +1321,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
                                             serverChanged: Pool.load(run.name).current != serverAtRequest)
             guard !targets.isEmpty else {
                 run.checkingDomains = []
+                // With only zones, the tunnel being ready is the whole check.
+                if withoutZones(domains).isEmpty { self.recordCheck(run, domains: [], DomainReport(lines: [], summary: "", failed: [])) }
                 self.clearPassing(run, domains)
                 let lines = self.storedLines(run, domains)
                 let shown = header + [self.summarize(run, lines)] + lines
@@ -1301,7 +1332,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 return
             }
             // A failure of a new site only needs the other servers checked for that site.
-            let onlyNew = targets.count < domains.count
+            let onlyNew = targets.count < withoutZones(domains).count
             if !watch {
                 run.checkingDomains = Set(targets)
                 self.show(run, header + ["Checking \(targets.count) domain\(targets.count == 1 ? "" : "s") through the tunnel…"]
@@ -1328,7 +1359,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                     run.downDirect.subtract(done)
                     run.downDirect.formUnion(report.downEverywhere)
                     self.refreshExit(run)
-                    self.recordCheck(run, domains: done, report)
+                    if !done.isEmpty { self.recordCheck(run, domains: done, report) }
                     // A site that every server tried gets a refusal from isn't a failure of this one.
                     let unclear = Set(Pool.load(run.name).currentServer?.unclear(in: domains) ?? [])
                     report.failed.removeAll(where: unclear.contains)
@@ -1376,12 +1407,15 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let failed = lines.filter { $0.hasPrefix("✗") }.count
         let unchecked = lines.filter { $0.hasPrefix("…") }.count
         let unclear = lines.filter { $0.hasPrefix("?") }.count
+        // Zones have no result.
+        let sites = lines.filter { !$0.hasPrefix("–") }.count
         run.failedCount = failed
         run.unclearCount = unclear
-        return failed > 0 ? "\(failed) of \(lines.count) sites \(failed == 1 ? "doesn’t" : "don’t") open through the VPN."
-            : unchecked > 0 ? "\(unchecked) of \(lines.count) sites \(unchecked == 1 ? "hasn’t" : "haven’t") been checked yet."
-            : unclear > 0 ? "\(lines.count - unclear) of \(lines.count) sites open through the VPN. \(unclear) \(unclear == 1 ? "answers" : "answer") with an error on every server tried."
-            : "All \(lines.count) sites open through the VPN."
+        guard sites > 0 else { return "The VPN is connected. Whole zones aren’t checked." }
+        return failed > 0 ? "\(failed) of \(sites) sites \(failed == 1 ? "doesn’t" : "don’t") open through the VPN."
+            : unchecked > 0 ? "\(unchecked) of \(sites) sites \(unchecked == 1 ? "hasn’t" : "haven’t") been checked yet."
+            : unclear > 0 ? "\(sites - unclear) of \(sites) sites open through the VPN. \(unclear) \(unclear == 1 ? "answers" : "answer") with an error on every server tried."
+            : "All \(sites) sites open through the VPN."
     }
 
     /// Sites that don't fail on the server in use are neither down nor failing everywhere any more.
@@ -1403,9 +1437,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Stores the window's check as the current server's result for the domains it covered.
+    /// Stores the window's check as the current server's result for the domains it covered; with none, that
+    /// the tunnel started.
     private func recordCheck(_ run: ProfileRun, domains: [String], _ report: DomainReport) {
-        guard !domains.isEmpty else { return }
         try? Pool.update(run.name) { pool in
             guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
             pool.record(at: index, domains: domains, failed: report.failed, refused: report.refused)
@@ -1468,7 +1502,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             if let result {
                 let failedHere = result.error.map { _ in "tunnel didn’t start" }
                     ?? (result.failed(in: domains).isEmpty ? nil : result.failed(in: domains).joined(separator: ", ") + " failed")
-                log[log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): every domain loads"
+                log[log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): \(withoutZones(domains).isEmpty ? "connects" : "every domain loads")"
                 if result.error == nil {
                     triedWithResult += 1
                     failingEverywhere.formIntersection(result.failed(in: domains))
@@ -1507,7 +1541,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             } else {
                 EventLog.record(.switchFailed, profile: run.name, code: .noServerWorks)
                 // The count includes the server it started on, as the site rows' "N servers tried" does.
-                note = "\(lead)None of the \(candidates.count + 1) servers tried opens every site; "
+                note = "\(lead)None of the \(candidates.count + 1) servers tried \(withoutZones(remaining).isEmpty ? "connects" : "opens every site"); "
                     + "using \(current). Test All Servers in Settings → Advanced tries every one."
                 if triedWithResult > 0 { run.failsOnEveryServer.formUnion(failingEverywhere) }
             }
@@ -1580,8 +1614,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private func watch() {
         guard !busy, !quitting, !onHold else { return }
         for run in activeRuns {
-            switch watchAction(state: run.tunnel.state, checking: run.checking, serverTesting: run.serverTesting) {
+            switch watchAction(state: run.tunnel.state, checking: run.checking, serverTesting: run.serverTesting,
+                               domains: run.settings.domains) {
             case .check: runDomainCheck(run, watch: true)
+            case .checkConnection: checkConnection(run)
             case .restart: run.tunnel.start()
             case .nothing: break
             }
@@ -1605,6 +1641,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             if run.checking { return (.working, "checking sites…") }
             let failures = run.failedCount
             if failures > 0 { return (.failing, "\(failures) site\(failures == 1 ? " doesn’t" : "s don’t") open") }
+            if run.checkFinished, withoutZones(run.settings.domains).isEmpty { return (.ok, "connected") }
             return run.checkFinished ? (.ok, run.unclearCount > 0 ? "no site fails" : "every site works") : (.working, "waiting for the check…")
         }
     }
@@ -1852,13 +1889,14 @@ final class Launcher: NSObject, NSApplicationDelegate {
             run.serversTried = tested.count
             run.failsOnEveryServer = tested.isEmpty ? []
                 : Set(domains.filter { domain in tested.allSatisfy { $0.results[domain]?.isFailure == true } })
+            let onlyZones = withoutZones(domains).isEmpty
             let summary: String
             if let failure {
                 summary = "Testing finished, but the VPN didn’t reconnect: \(failure)"
             } else if passing == 0 {
-                summary = "No server opens every site, so the ticks are unchanged."
+                summary = "No server \(onlyZones ? "connects" : "opens every site"), so the ticks are unchanged."
             } else {
-                summary = "\(passing) of \(addresses.count) servers open every site and are ticked. The VPN uses \(pool.current ?? "?")."
+                summary = "\(passing) of \(addresses.count) servers \(onlyZones ? "connect" : "open every site") and are ticked. The VPN uses \(pool.current ?? "?")."
             }
             completion(summary)
             self.runDomainCheck(run, allowSwitch: false, note: summary, scope: .afterServerTest)

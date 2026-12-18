@@ -30,6 +30,8 @@ enum SiteState: Equatable {
     case unclear
     /// The VPN isn't connected, so the site can't be checked now.
     case waiting
+    /// A whole zone such as `*.ru`, which has no page to check.
+    case zone
 }
 
 /// One site row of the main window.
@@ -420,6 +422,7 @@ final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTe
             case .checking: return "Checking"
             case .unchecked: return "Not checked yet"
             case .waiting: return "Waiting for the VPN"
+            case .zone: return "Not checked"
             }
         }())
         let name = NSTextField(labelWithString: site.domain)

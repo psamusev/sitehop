@@ -138,9 +138,9 @@ struct PoolServer: Codable, Equatable {
     /// The domains of the list that answer with an error on every server tried.
     func unclear(in domains: [String]) -> [String] { domains.filter { results[$0]?.isUnclear == true } }
 
-    /// The domains of the list with no result, or, with `recent`, none from the last `recentResultLifetime`.
+    /// The domains of the list with no result, or, with `recent`, none from the last `recentResultLifetime`. Never a zone.
     func unchecked(in domains: [String], recent: Bool = false, now: Date = Date()) -> [String] {
-        domains.filter { domain in
+        withoutZones(domains).filter { domain in
             guard let result = results[domain] else { return true }
             return recent && now.timeIntervalSince(result.at) > recentResultLifetime
         }
@@ -149,17 +149,19 @@ struct PoolServer: Codable, Equatable {
     /// The domains of the list that haven't loaded through this server in the last `recentResultLifetime`; all of them
     /// when its tunnel didn't start.
     func withoutRecentPass(in domains: [String], now: Date = Date()) -> [String] {
-        guard error == nil else { return domains }
+        guard error == nil else { return withoutZones(domains) }
         let stale = Set(unchecked(in: domains, recent: true, now: now))
-        return domains.filter { stale.contains($0) || results[$0]?.isFailure == true }
+        return withoutZones(domains).filter { stale.contains($0) || results[$0]?.isFailure == true }
     }
 
     /// Whether every domain of the list loaded through this server, unclear ones aside; false when the tunnel didn't start or any domain
-    /// failed; nil when no domain failed but some haven't been tested on this server.
+    /// failed; nil when no domain failed but some haven't been tested on this server. Zones don't count. With nothing but
+    /// zones, a server passes once its tunnel has started.
     func reachable(for domains: [String]) -> Bool? {
         if error != nil && checkedAt != nil { return false }
         if !failed(in: domains).isEmpty { return false }
-        return unchecked(in: domains).isEmpty && !domains.isEmpty ? true : nil
+        guard !withoutZones(domains).isEmpty else { return domains.isEmpty || checkedAt == nil ? nil : true }
+        return unchecked(in: domains).isEmpty ? true : nil
     }
 }
 
@@ -280,7 +282,7 @@ enum Pool {
     static func uncheckedDomains(_ profile: String, _ domains: [String]) -> [String] {
         guard !domains.isEmpty else { return [] }
         let pool = load(profile)
-        guard let current = pool.servers.first(where: { $0.address == pool.current }) else { return domains }
+        guard let current = pool.servers.first(where: { $0.address == pool.current }) else { return withoutZones(domains) }
         return current.unchecked(in: domains)
     }
 

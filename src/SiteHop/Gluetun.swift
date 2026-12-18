@@ -239,7 +239,7 @@ func testServer(profile: String, address: String, domains: [String], reusing: Re
                 downloadProgress: ((String) -> Void)? = nil) -> PoolServer? {
     let stored = reusing == .none ? nil : Pool.load(profile).servers.first { $0.address == address }
     let toCheck = sitesToTest(domains, on: stored, reusing: reusing)
-    if toCheck.isEmpty, let stored { return stored }
+    if let stored, !needsServerTest(domains, on: stored, reusing: reusing) { return stored }
     var report = DomainReport(lines: [], summary: "", failed: [])
     var failure: String?
     // Held across start and check, so no other process moves the tunnel to another server mid-check.

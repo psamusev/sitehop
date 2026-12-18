@@ -60,7 +60,7 @@ case "--set-domains":
         let change = DomainChange(from: before, to: settings.domains)
         if let summary = change.summary {
             print("\(summary).")
-            if !change.added.isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or right-click the VPN in the window and choose Check Sites.") }
+            if !withoutZones(change.added).isEmpty { print("Not checked yet: run --check-domains \(arguments[1]), or right-click the VPN in the window and choose Check Sites.") }
             print("A browser started from SiteHop keeps its old rules until you relaunch it from SiteHop.")
         }
     } catch { fail(error) }
@@ -172,7 +172,7 @@ case "--servers":
             case false?: result = server.error.map { "tunnel failed: \($0)" } ?? "failed: " + server.failed(in: domains).joined(separator: ", ")
             case nil:
                 let missing = server.unchecked(in: domains)
-                result = missing.count == domains.count ? "not tested" : "not tested yet: " + missing.joined(separator: ", ")
+                result = missing.count == withoutZones(domains).count ? "not tested" : "not tested yet: " + missing.joined(separator: ", ")
             }
             print("\(server.address == pool.current ? "*" : " ") [\(server.enabled ? "x" : " ")] \(server.address)  \(result)\(server.inDNS ? "" : "  (not currently listed)")")
         }
@@ -233,17 +233,20 @@ case "--check-domains":
         }
         let settings = Settings.load(profile)
         guard !settings.domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
+        let sites = withoutZones(settings.domains)
+        let zones = settings.domains.filter(isZone)
         let done = DispatchSemaphore(value: 0)
         var report = DomainReport(lines: [], summary: "", failed: [])
-        checkDomains(settings.domains, port: settings.port) {
+        checkDomains(sites, port: settings.port) {
             report = $0
             done.signal()
         }
         done.wait()
-        print(([report.summary] + report.lines).joined(separator: "\n"))
+        if !sites.isEmpty { print(([report.summary] + report.lines).joined(separator: "\n")) }
+        for zone in zones { print("– \(zone): not checked, because it is every \(zone.dropFirst()) site") }
         // Results are stored only when the tunnel answered: a domain passed or refused, or the exit address could be fetched.
-        // With the tunnel stopped every domain fails, and that says nothing about the server.
-        var answered = report.failed.count < settings.domains.count || !report.refused.isEmpty
+        // With only zones, the exit address alone tells. With the tunnel stopped every domain fails, and that says nothing about the server.
+        var answered = report.failed.count < sites.count || !report.refused.isEmpty
         if !answered {
             let exitDone = DispatchSemaphore(value: 0)
             fetchExit(port: settings.port) { answered = $0 != nil; exitDone.signal() }
@@ -252,7 +255,7 @@ case "--check-domains":
         if answered {
             if FileManager.default.fileExists(atPath: Pool.url(profile).path) { try? Pool.update(profile) { pool in
                 guard let index = pool.servers.firstIndex(where: { $0.address == pool.current }) else { return }
-                pool.record(at: index, domains: settings.domains, failed: report.failed, refused: report.refused)
+                pool.record(at: index, domains: sites, failed: report.failed, refused: report.refused)
             } }
         } else {
             FileHandle.standardError.write(Data("The tunnel of “\(profile)” doesn’t answer, so the results weren’t saved. Start it with --check-backend.\n".utf8))
@@ -261,7 +264,8 @@ case "--check-domains":
         if !unclear.isEmpty {
             print("Every server tried gets a refusal from \(unclear.sorted().joined(separator: ", ")), so it doesn’t count as failing. Try it in the browser.")
         }
-        exit(report.failed.allSatisfy(unclear.contains) ? 0 : 1)
+        if sites.isEmpty, answered { print("The tunnel works.") }
+        exit(report.failed.allSatisfy(unclear.contains) && (answered || !sites.isEmpty) ? 0 : 1)
     } catch { fail(error) }
 
 case "--exit":

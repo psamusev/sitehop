@@ -149,6 +149,7 @@ final class ServersPane: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private func describe(_ server: PoolServer) -> String {
         var parts: [String] = []
         let domains = Settings.load(profile).domains
+        let sites = withoutZones(domains)
         if let checkedAt = server.checkedAt {
             let when = timeFormat.string(from: checkedAt)
             let failed = server.failed(in: domains)
@@ -158,14 +159,16 @@ final class ServersPane: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             } else if !failed.isEmpty {
                 parts.append("✗ \(failed.joined(separator: ", ")) failed · \(when)")
                 if !missing.isEmpty { parts.append("\(Self.names(missing)) not tested yet") }
-            } else if missing.isEmpty && !domains.isEmpty {
+            } else if sites.isEmpty && !domains.isEmpty {
+                parts.append("✓ Connects · \(when)")
+            } else if missing.isEmpty && !sites.isEmpty {
                 let unclear = server.unclear(in: domains)
                 parts.append(unclear.isEmpty ? "✓ Every site loads · \(when)"
                     : "✓ No site fails · error from every server: \(Self.names(unclear)) · \(when)")
-            } else if missing.count == domains.count {
+            } else if missing.count == sites.count {
                 parts.append("Not tested with this list · \(when)")
             } else {
-                parts.append("✓ \(domains.count - missing.count) loaded · \(Self.names(missing)) not tested yet · \(when)")
+                parts.append("✓ \(sites.count - missing.count) loaded · \(Self.names(missing)) not tested yet · \(when)")
             }
         } else {
             parts.append("Not tested")
