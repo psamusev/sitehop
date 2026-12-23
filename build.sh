@@ -8,10 +8,10 @@ trap 'rm -rf "$temporary"' EXIT
 build_app="$temporary/SiteHop.app"
 mkdir -p "$build_app/Contents/MacOS" "$build_app/Contents/Resources/gluetun" "$project/bin"
 
-# Runnable from macOS 13 (Swift Regex needs it). For Apple silicon by default; ARCH=x86_64 builds the Intel app.
+# Runnable from macOS 15, the oldest macOS that still gets security updates (Swift Regex alone needs 13). For Apple silicon by default; ARCH=x86_64 builds the Intel app.
 # Releases publish one of each.
 # DEBUG=1 builds without optimization and with debug symbols (bin/SiteHop.app.dSYM), for the debugger.
-minimum_macos=13.0
+minimum_macos=15.0
 case "${ARCH:-arm64}" in
     arm64|x86_64) architectures=("${ARCH:-arm64}") ;;
     *) echo "ARCH must be arm64 or x86_64." >&2; exit 1 ;;
@@ -19,7 +19,7 @@ esac
 optimization=(-O)
 if [[ "${DEBUG:-0}" == 1 ]]; then optimization=(-Onone -g); fi
 for arch in "${architectures[@]}"; do
-    swiftc -swift-version 5 -enable-bare-slash-regex "${optimization[@]}" -target "$arch-apple-macos$minimum_macos" \
+    swiftc -swift-version 6 "${optimization[@]}" -target "$arch-apple-macos$minimum_macos" \
         -module-cache-path "$temporary/SwiftCache-$arch" \
         -o "$temporary/SiteHop-$arch" "$project"/src/SiteHop/*.swift
 done

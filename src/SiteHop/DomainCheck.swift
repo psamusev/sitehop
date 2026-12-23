@@ -52,23 +52,25 @@ struct DomainReport {
 /// Checks the domains through the tunnel only and blocks until done. Used by server tests.
 func checkDomainsBlocking(_ domains: [String], port: Int, attempts: [TimeInterval] = serverTestAttempts) -> DomainReport {
     let done = DispatchSemaphore(value: 0)
-    var result = DomainReport(lines: [], summary: "", failed: [])
+    let result = ResultBox<DomainReport>()
     checkDomains(domains, port: port, direct: false, attempts: attempts) { report in
-        result = report
+        result.value = report
         done.signal()
     }
     done.wait()
-    return result
+    return result.value!
 }
 
 /// Loads https://<domain>/ through the tunnel and, when `direct` is set, over the normal route too.
 /// Each entry of `attempts` is one try through the tunnel and how long it waits; the normal route gets one try with the last.
 func checkDomains(_ domains: [String], port: Int, direct: Bool = true, attempts: [TimeInterval] = domainCheckAttempts,
-                  completion: @escaping (DomainReport) -> Void) {
+                  completion: @escaping @Sendable (DomainReport) -> Void) {
     let longest = attempts.max() ?? 20
     let sessions = (tunnel: checkSession(port: port, timeout: longest), direct: checkSession(port: nil, timeout: longest))
     let lock = NSLock()
-    var results: [String: (tunnel: Result<Int, Error>?, direct: Result<Int, Error>?)] = [:]
+    // Filled from the sessions' queues while holding lock, and read once every request is done.
+    let box = ResultBox<[String: (tunnel: Result<Int, Error>?, direct: Result<Int, Error>?)]>()
+    box.value = [:]
     let group = DispatchGroup()
 
     for domain in domains {
@@ -77,7 +79,7 @@ func checkDomains(_ domains: [String], port: Int, direct: Bool = true, attempts:
             group.enter()
             let session = viaTunnel ? sessions.tunnel : sessions.direct
             let tries = viaTunnel ? attempts : [longest]
-            func attempt(_ index: Int) {
+            @Sendable func attempt(_ index: Int) {
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: tries[index])
                 request.setValue("text/html,*/*", forHTTPHeaderField: "Accept")
                 session.dataTask(with: request) { _, response, error in
@@ -85,8 +87,8 @@ func checkDomains(_ domains: [String], port: Int, direct: Bool = true, attempts:
                     let result: Result<Int, Error> = error.map { .failure($0) }
                         ?? .success((response as? HTTPURLResponse)?.statusCode ?? 0)
                     lock.lock()
-                    if viaTunnel { results[domain, default: (nil, nil)].tunnel = result }
-                    else { results[domain, default: (nil, nil)].direct = result }
+                    if viaTunnel { box.value![domain, default: (nil, nil)].tunnel = result }
+                    else { box.value![domain, default: (nil, nil)].direct = result }
                     lock.unlock()
                     group.leave()
                 }.resume()
@@ -101,6 +103,7 @@ func checkDomains(_ domains: [String], port: Int, direct: Bool = true, attempts:
         var failed: [String] = []
         var refused: [String: Int] = [:]
         var down: [String] = []
+        let results = box.value!
         let lines = domains.map { domain -> String in
             let entry = results[domain]
             let tunnel = entry?.tunnel ?? .failure(URLError(.unknown))
@@ -127,7 +130,7 @@ func checkDomains(_ domains: [String], port: Int, direct: Bool = true, attempts:
 
 /// The public address and place the tunnel's traffic leaves from, such as "203.0.113.7 · Frankfurt, DE".
 /// Asks ipinfo.io through the tunnel, and api.ipify.org for the address alone when that fails. Calls back on any queue.
-func fetchExit(port: Int, completion: @escaping (String?) -> Void) {
+func fetchExit(port: Int, completion: @escaping @Sendable (String?) -> Void) {
     let session = checkSession(port: port)
     session.dataTask(with: URL(string: "https://ipinfo.io/json")!) { data, _, _ in
         if let data, let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

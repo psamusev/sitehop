@@ -15,7 +15,7 @@ enum LoginItem {
     }
 
     /// Turns it on or off. When macOS wants approval first, opens Login Items in System Settings.
-    static func toggle() {
+    @MainActor static func toggle() {
         let service = SMAppService.mainApp
         do {
             switch service.status {
@@ -39,7 +39,7 @@ enum LoginItem {
 }
 
 /// The Settings window: General, Browser and Advanced. One window, opened with ⌘, or from the menu bar menu.
-final class SettingsWindow: NSObject, NSWindowDelegate {
+@MainActor final class SettingsWindow: NSObject, NSWindowDelegate {
     enum Tab: Int { case general, browser, advanced }
 
     private unowned let launcher: Launcher

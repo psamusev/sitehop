@@ -1,7 +1,7 @@
 import AppKit
 
 /// A VPN's servers with a tick for each and the last test result, shown in Settings → Advanced.
-final class ServersPane: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+@MainActor final class ServersPane: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let profile: String
     let view = NSView()
     private weak var launcher: Launcher?
@@ -182,7 +182,7 @@ final class ServersPane: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 }
 
 /// Keeps the suggested name in step with the profile chosen from a zip.
-final class ImportChoice: NSObject {
+@MainActor final class ImportChoice: NSObject {
     let source: ProfileSource
     let name: NSTextField
     init(source: ProfileSource, name: NSTextField) {

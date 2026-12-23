@@ -90,11 +90,11 @@ func checkRelease(_ data: Data, current: String) throws -> ReleaseCheck {
                           notes: releaseNoteLines(object["body"] as? String ?? "")))
 }
 
-/// Looks for a newer release on GitHub and tells the user. Never downloads or installs anything.
-final class Updates {
+/// Looks for a newer release on GitHub and tells the user. Never downloads or installs anything. Main thread only.
+@MainActor final class Updates {
     static let shared = Updates()
 
-    static var currentVersion: String {
+    nonisolated static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     }
 
@@ -102,8 +102,11 @@ final class Updates {
     private var checking = false
     private var timer: Timer?
 
+    /// Whether automatic checks are on, readable from any thread, such as for the diagnostics report.
+    nonisolated static var isAutomatic: Bool { UserDefaults.standard.bool(forKey: automaticUpdatesKey) }
+
     var automatic: Bool {
-        get { defaults.bool(forKey: automaticUpdatesKey) }
+        get { Updates.isAutomatic }
         set {
             defaults.set(newValue, forKey: automaticUpdatesKey)
             NotificationCenter.default.post(name: settingsChangedNotification, object: nil)
@@ -129,7 +132,10 @@ final class Updates {
 
     /// Starts the hourly look at whether a daily check is due, and checks now if it is.
     func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in self?.checkIfDue() }
+        // A timer scheduled here fires on the main run loop.
+        timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkIfDue() }
+        }
         checkIfDue()
     }
 
@@ -227,7 +233,7 @@ final class Updates {
     }
 
     /// One request to GitHub: no cookies, no cache, no identifiers beyond the app name and version. Calls back on the main thread.
-    private func fetch(_ done: @escaping (Result<ReleaseCheck, Error>) -> Void) {
+    private func fetch(_ done: @escaping @MainActor (Result<ReleaseCheck, Error>) -> Void) {
         checking = true
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15

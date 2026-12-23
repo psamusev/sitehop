@@ -4,7 +4,7 @@ What SiteHop needs on your Mac, and how to check each item.
 
 | Requirement | Why | Check |
 | --- | --- | --- |
-| macOS 13 Ventura or later, on a Mac with Apple silicon or Intel | Each release has a zip for each kind of Mac | **Apple menu → About This Mac** shows the chip and the macOS version |
+| macOS 15 Sequoia or later, on a Mac with Apple silicon or Intel | Each release has a zip for each kind of Mac | **Apple menu → About This Mac** shows the chip and the macOS version |
 | A Docker engine, running: [Docker Desktop](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev/), [Colima](https://github.com/abiosoft/colima), Rancher Desktop or another engine with the `docker` command and its Compose plugin | Each VPN runs in its own container | `docker compose version` in Terminal prints a version |
 | A Chromium-based browser: Google Chrome (also Beta, Dev, Canary), Chromium, Microsoft Edge, Brave, Vivaldi, Opera, Arc or Yandex Browser | SiteHop opens it with the rules for your sites | It is in your Applications folder |
 | An OpenVPN profile (`.ovpn`, or a provider's `.zip`) per VPN, with its username and password if the provider uses them | The VPNs that sites go through | Your provider's site, under manual or router setup |

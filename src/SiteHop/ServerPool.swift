@@ -22,7 +22,7 @@ func resolveIPv4(_ host: String) throws -> [String] {
             var socketAddress = raw.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
             var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             if inet_ntop(AF_INET, &socketAddress.sin_addr, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil {
-                let address = String(cString: buffer)
+                let address = String(nulTerminated: buffer)
                 if !addresses.contains(address) { addresses.append(address) }
             }
         }

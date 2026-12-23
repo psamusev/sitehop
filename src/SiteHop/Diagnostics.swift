@@ -80,7 +80,7 @@ private func appState(_ events: [Event]) -> String {
     if let pid = events[start].pid, pid > 0 {
         var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         // Process numbers are used again, so the program's name is checked too.
-        if proc_pidpath(pid, &path, UInt32(path.count)) > 0, String(cString: path).hasSuffix("/SiteHop") { return "running" }
+        if proc_pidpath(pid, &path, UInt32(path.count)) > 0, String(nulTerminated: path).hasSuffix("/SiteHop") { return "running" }
     }
     return "not running, and it didn’t quit normally"
 }
@@ -96,7 +96,7 @@ private func settingsLines(_ app: AppDiagnostics?) -> [String] {
         "Browser: \(Browser.saved?.name ?? "none installed"), \(BrowserMode.saved == .usual ? "usual profile" : "separate SiteHop profile")",
         "Block listed sites when their VPN is off: \(blocksSitesWithoutVPN ? "on" : "off")",
         "Open at Login: \(login)",
-        "Automatic update checks: \(Updates.shared.automatic ? "on" : "off")",
+        "Automatic update checks: \(Updates.isAutomatic ? "on" : "off")",
     ]
     if let app { lines.insert("Browser now: \(app.browser)", at: 1) }
     return lines
