@@ -175,8 +175,7 @@ private func startTestTunnel(_ slot: TestSlot, address: String, cancelled: @esca
     guard let server = Pool.load(profile).servers.first(where: { $0.address == address }) else {
         throw SetupError("The server \(address) is no longer in the list.")
     }
-    let source = try String(contentsOf: ProfileStore.configDirectory(for: profile).appendingPathComponent(sourceConfigName), encoding: .utf8)
-    let config = renderRuntimeConfig(source, server: server)
+    let config = renderRuntimeConfig(try storedConfig(profile), server: server)
     try slot.writeConfig(config)
     let port = try freeLoopbackPort()
     environment["SITEHOP_PORT"] = String(port)

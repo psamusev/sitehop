@@ -60,7 +60,8 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [Browser.swift](../src/SiteHop/Browser.swift) | Known Chromium browsers, usual and separate modes, launch arguments |
 | [Domains.swift](../src/SiteHop/Domains.swift) | Domain validation, routes across profiles, overlap detection, PAC generation |
 | [SiteSearch.swift](../src/SiteHop/SiteSearch.swift) | What a search finds across profiles, and which one a host goes through |
-| [Profiles.swift](../src/SiteHop/Profiles.swift) | OpenVPN profile conversion, `.zip` unpacking, profile storage |
+| [OpenVPNConfig.swift](../src/SiteHop/OpenVPNConfig.swift) | The check of an OpenVPN profile: which settings are kept, left out or refused |
+| [Profiles.swift](../src/SiteHop/Profiles.swift) | OpenVPN profile import and its files, `.zip` unpacking, profile storage |
 | [Settings.swift](../src/SiteHop/Settings.swift) | Per-profile domains and port |
 | [Storage.swift](../src/SiteHop/Storage.swift) | Reading and writing `settings.json` and `servers.json`: format version, atomic writes, moving aside unreadable files |
 | [ServerPool.swift](../src/SiteHop/ServerPool.swift) | DNS resolution, server lists, ranking and choosing, the runtime `profile.conf` |

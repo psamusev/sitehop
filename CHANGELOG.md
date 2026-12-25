@@ -26,6 +26,12 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 - Adding a site no longer checks the sites that already have results again, also when the new site makes SiteHop switch servers. A server that has just passed a switch or **Test All Servers** isn't checked a second time.
 - A site whose home page answers 404, as file and API hosts often do, no longer counts as failing. One that answers with an error such as 403 on every server tried shows **?** instead of ✗, and no longer keeps servers from passing or makes SiteHop switch again.
 - Server results are no longer lost when the app and a command-line tool store them at the same moment.
+- Renaming a VPN to a name that starts with dots and spaces no longer hides it.
+
+### Security
+
+- **OpenVPN profiles are checked more strictly**, at import and before every start. A profile can no longer bring in files from outside its own folder or anything but certificates and keys, and can't run programs inside the VPN's container by writing the setting in an unusual way. Only settings SiteHop knows are kept. If a VPN added earlier is refused, get a new profile from your provider.
+- A zip that claims to be smaller than it is can no longer fill the disk during import.
 
 ## [1.0.0] - 2026-12-11
 

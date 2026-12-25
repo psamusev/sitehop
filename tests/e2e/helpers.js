@@ -64,5 +64,10 @@ const sampleProfile = [
   '<tls-crypt>', 'inline-secret', '</tls-crypt>', '',
 ].join('\r\n');
 const sampleFiles = ['ca.crt', 'certs/client one.crt', 'client.key', 'ta.key'];
+/** Made-up content for a sample file, of the kind its name promises: the import copies only certificates and keys. */
+const sampleFile = (name, note = 'data') => {
+  const label = name.endsWith('ta.key') ? 'OpenVPN Static key V1' : name.endsWith('.key') ? 'PRIVATE KEY' : 'CERTIFICATE';
+  return `# ${note} ${name}\n-----BEGIN ${label}-----\nAAAA\n-----END ${label}-----\n`;
+};
 
-export { executable, appBundle, workspace, write, zip, mode, pacRouter, blockSites, openSites, sampleProfile, sampleFiles };
+export { executable, appBundle, workspace, write, zip, mode, pacRouter, blockSites, openSites, sampleProfile, sampleFiles, sampleFile };
