@@ -306,3 +306,54 @@ private let yesterday = Date().addingTimeInterval(-recentResultLifetime - 60)
         #expect(!pool.testsNeedPause(now: Date().addingTimeInterval(8 * 24 * 3600)))
     }
 }
+
+/// How many servers are tested at once, and whose fault a failure among several is.
+@Suite struct TestsAtOnceTests {
+    @Test func anUnknownPlanGetsWhatTheUserChose() {
+        #expect(TestsAtOnce().allowed(3) == 3)
+        #expect(TestsAtOnce().allowed(0) == 1)
+    }
+
+    @Test func aLimitHoldsForAWeek() {
+        var limits = TestsAtOnce()
+        limits.failed(at: 3)
+        #expect(limits.allowed(5) == 2)
+        #expect(limits.allowed(1) == 1)
+        #expect(limits.allowed(5, now: Date().addingTimeInterval(8 * 24 * 3600)) == 5)
+        limits.failed(at: 2)
+        #expect(limits.allowed(5) == 1)
+    }
+
+    @Test func aTestWithoutOthersSetsNoLimit() {
+        var limits = TestsAtOnce()
+        limits.failed(at: 1)
+        #expect(limits == TestsAtOnce())
+    }
+
+    @Test func aFailureCountsOnceThatManyHaveWorkedTogether() {
+        var limits = TestsAtOnce()
+        #expect(limits.needsTestAlone(.failed, silent: false, count: 2))
+        limits.connected(2)
+        #expect(!limits.needsTestAlone(.failed, silent: false, count: 2))
+        #expect(limits.needsTestAlone(.failed, silent: false, count: 3))
+        // What worked before the plan or another device changed proves nothing any more.
+        limits.failed(at: 2)
+        #expect(limits.needsTestAlone(.failed, silent: false, count: 2))
+    }
+
+    @Test func aRefusedLoginOrALostConnectionIsAlwaysTestedAgain() {
+        var limits = TestsAtOnce()
+        limits.connected(2)
+        #expect(limits.needsTestAlone(.loginRefused, silent: false, count: 2))
+        #expect(limits.needsTestAlone(.connected, silent: true, count: 2))
+        #expect(!limits.needsTestAlone(.connected, silent: false, count: 2))
+    }
+
+    @Test func theLimitsAreStoredWithTheServers() throws {
+        var pool = makePool([makeServer(1)])
+        pool.testsAtOnce = TestsAtOnce()
+        pool.testsAtOnce?.connected(3)
+        let copy = try JSONDecoder().decode(ServerPool.self, from: JSONEncoder().encode(pool))
+        #expect(copy.testsAtOnce == pool.testsAtOnce)
+    }
+}

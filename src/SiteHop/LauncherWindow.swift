@@ -1637,8 +1637,9 @@ let windowShownKey = "WindowShown"
             return
         }
         let lead = failed.isEmpty ? "" : "✗ \(reason) "
-        // A server can come up again when it is tested twice, so each keeps its line.
+        // Several servers are tested at once, and one can come up again when it is tested twice, so each keeps its line.
         var lines: [String: Int] = [:]
+        var underTest: Set<String> = []
         var log = [failed.isEmpty ? "Switching away from server \(from)…" : "✗ \(reason) Switching servers…"]
         show(run, log)
         run.serverTesting = true
@@ -1648,6 +1649,7 @@ let windowShownKey = "WindowShown"
                                progress: { [weak self, weak run] index, address, result in
             guard let self, let run, self.runs[run.name] === run else { return }
             if let result {
+                underTest.remove(address)
                 let failedHere = result.error.map { _ in "tunnel didn’t start" }
                     ?? (result.failed(in: domains).isEmpty ? nil : result.failed(in: domains).joined(separator: ", ") + " failed")
                 log[lines[address] ?? log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): \(withoutZones(domains).isEmpty ? "connects" : "every domain loads")"
@@ -1655,7 +1657,12 @@ let windowShownKey = "WindowShown"
                     triedWithResult += 1
                     failingEverywhere.formIntersection(result.failed(in: domains))
                 }
+                // One that passes ends the other tests.
+                if failedHere == nil {
+                    for other in underTest { if let line = lines[other] { log[line] = "– \(other): not needed any more" } }
+                }
             } else {
+                underTest.insert(address)
                 let line = "Trying server \(address) (\(index + 1) of \(candidates.count))…"
                 if let known = lines[address] { log[known] = line } else { lines[address] = log.count; log.append(line) }
             }
@@ -2002,8 +2009,8 @@ let windowShownKey = "WindowShown"
 
     /// Tests every server of the profile, ticks those that load every domain, and settles on one of them.
     /// With `onlyUnchecked`, each server is tested only on domains it has no recent result for.
-    /// `progress` gets the text to show and the server under test, nil once its test ended.
-    func testAllServers(profile: String, onlyUnchecked: Bool = false, progress: @escaping (String, String?) -> Void,
+    /// `progress` gets the text to show and the servers under test.
+    func testAllServers(profile: String, onlyUnchecked: Bool = false, progress: @escaping (String, Set<String>) -> Void,
                                     completion: @escaping (String) -> Void) {
         let run = self.run(profile)
         guard !run.checking, dockerMissing == nil else { return }
@@ -2021,13 +2028,17 @@ let windowShownKey = "WindowShown"
         run.onAbandon = { completion("Stopped because the network changed. Test again once it’s back.") }
         setChecking(run, true)
         show(run, ["Testing \(addresses.count) servers…"])
+        var underTest: [String] = []
+        var tested: Set<String> = []
         run.tunnel.testServers(addresses, domains: domains, stopAtFirstPass: false, tickReachable: true,
                                reusing: onlyUnchecked ? .recent : .none,
-                               progress: { [weak self, weak run] index, address, result in
-            let text = result == nil ? "Testing server \(index + 1) of \(addresses.count): \(address)…"
-                                     : "Tested server \(index + 1) of \(addresses.count): \(address)"
+                               progress: { [weak self, weak run] _, address, result in
+            underTest.removeAll { $0 == address }
+            if result == nil { underTest.append(address) } else { tested.insert(address) }
+            let count = "Tested \(tested.count) of \(addresses.count) servers."
+            let text = underTest.isEmpty ? count : "\(count) Testing \(underTest.joined(separator: ", "))…"
             if let self, let run, self.runs[run.name] === run { self.show(run, [text]) }
-            progress(text, result == nil ? address : nil)
+            progress(text, Set(underTest))
         }, completion: { [weak self, weak run] _, failure in
             guard let self, let run, self.runs[run.name] === run else { return }
             run.serverTesting = false

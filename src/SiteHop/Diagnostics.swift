@@ -95,6 +95,7 @@ private func settingsLines(_ app: AppDiagnostics?) -> [String] {
     var lines = [
         "Browser: \(Browser.saved?.name ?? "none installed"), \(BrowserMode.saved == .usual ? "usual profile" : "separate SiteHop profile")",
         "Block listed sites when their VPN is off: \(blocksSitesWithoutVPN ? "on" : "off")",
+        "Servers tested at once: \(serversTestedAtOnce)",
         "Open at Login: \(login)",
         "Automatic update checks: \(Updates.isAutomatic ? "on" : "off")",
     ]

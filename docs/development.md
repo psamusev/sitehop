@@ -65,7 +65,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [Storage.swift](../src/SiteHop/Storage.swift) | Reading and writing `settings.json` and `servers.json`: format version, atomic writes, moving aside unreadable files |
 | [ServerPool.swift](../src/SiteHop/ServerPool.swift) | DNS resolution, server lists, ranking and choosing, the runtime `profile.conf` |
 | [Gluetun.swift](../src/SiteHop/Gluetun.swift) | Compose projects, per-profile lock, start, stop, removing leftover containers |
-| [ServerTest.swift](../src/SiteHop/ServerTest.swift) | Server tests in temporary containers, their locks, cancelling them, and pausing the tunnel when the plan allows one connection |
+| [ServerTest.swift](../src/SiteHop/ServerTest.swift) | Server tests in temporary containers, several at once, their locks, cancelling them, and pausing the tunnel when the plan allows one connection |
 | [Tunnel.swift](../src/SiteHop/Tunnel.swift) | One profile's tunnel state for the window |
 | [DomainCheck.swift](../src/SiteHop/DomainCheck.swift) | Loading domains through a tunnel and directly, and the exit lookup |
 | [EventLog.swift](../src/SiteHop/EventLog.swift) | The log of recent events: kinds and reasons as fixed codes |
@@ -105,7 +105,8 @@ printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # '*.com' 
 "$exe" --delete-profile 'Name'            # stop its tunnel and delete the profile's folder; the tunnel is removed only if the engine runs
 "$exe" --rename-profile 'Name' 'New'     # rename a profile, keeping its domains, port, credentials and servers; quit SiteHop first
 "$exe" --servers [name]                    # server list: * in use, [x] ticked, last result
-"$exe" --test-servers [name]               # test every server with the profile's domains in temporary containers, tick those that pass
+"$exe" --test-servers [name]               # test every server with the profile's domains in temporary containers, tick those that pass;
+                                           # -ServersTestedAtOnce 1…5 overrides the number in Settings
 "$exe" --tick-servers 'Name' 1.2.3.4 ...   # tick exactly these servers
 "$exe" --check-backend [name]              # start the profile's tunnel and wait until it is healthy
 "$exe" --check-domains [name]              # the profile's domains through its tunnel and directly

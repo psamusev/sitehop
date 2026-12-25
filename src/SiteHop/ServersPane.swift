@@ -9,6 +9,7 @@ import AppKit
     private let info = NSTextField(wrappingLabelWithString: "")
     private let testAll = NSButton()
     private let testAgain = NSButton()
+    private let atOnce = NSPopUpButton()
     private var pool = ServerPool()
     private let timeFormat: DateFormatter = {
         let format = DateFormatter()
@@ -51,10 +52,17 @@ import AppKit
         testAgain.bezelStyle = .rounded
         testAgain.target = self
         testAgain.action = #selector(runAgain)
-        let buttons = NSStackView(views: [testAll, testAgain, NSView()])
+        atOnce.addItems(withTitles: serversAtOnceChoices.map(String.init))
+        atOnce.target = self
+        atOnce.action = #selector(atOnceChosen)
+        atOnce.setAccessibilityLabel("Servers to test at once")
+        let buttons = NSStackView(views: [testAll, testAgain, NSView(), NSTextField(labelWithString: "Servers to test at once:"), atOnce])
         buttons.distribution = .fill
+        let atOnceNote = NSTextField(wrappingLabelWithString: "For every VPN, also when SiteHop switches servers by itself. Each server under test uses one more connection to your VPN provider. If your plan doesn’t allow that many, SiteHop tests fewer at once.")
+        atOnceNote.textColor = .secondaryLabelColor
+        atOnceNote.font = .systemFont(ofSize: 12)
 
-        let stack = NSStackView(views: [explanation, scroll, info, buttons])
+        let stack = NSStackView(views: [explanation, scroll, info, buttons, atOnceNote])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -70,12 +78,14 @@ import AppKit
             scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
             info.widthAnchor.constraint(equalTo: stack.widthAnchor),
             buttons.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            atOnceNote.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
     }
 
     func reload() {
         pool = Pool.load(profile)
         table.reloadData()
+        atOnce.selectItem(withTitle: String(serversTestedAtOnce))
         if !testing {
             let ticked = pool.servers.filter(\.enabled).count
             showInfo("\(pool.servers.count) server\(pool.servers.count == 1 ? "" : "s"), \(ticked) ticked. In use: \(pool.current ?? "none").")
@@ -83,8 +93,8 @@ import AppKit
     }
 
     private var testing = false
-    /// The server under test; its row says so.
-    private var testedAddress: String?
+    /// The servers under test; their rows say so.
+    private var testedAddresses: Set<String> = []
 
     private func showInfo(_ text: String) {
         info.stringValue = text
@@ -93,7 +103,7 @@ import AppKit
 
     func setTesting(_ testing: Bool) {
         self.testing = testing
-        if !testing { testedAddress = nil }
+        if !testing { testedAddresses = [] }
         testAll.isEnabled = !testing && launcher?.dockerMissing == nil
         testAll.toolTip = launcher?.dockerMissing == nil ? nil : "Needs a Docker engine with its command line tool."
         testAgain.isEnabled = testAll.isEnabled
@@ -106,15 +116,20 @@ import AppKit
     @objc private func runAgain() { startTests(onlyUnchecked: false) }
 
     private func startTests(onlyUnchecked: Bool) {
-        launcher?.testAllServers(profile: profile, onlyUnchecked: onlyUnchecked, progress: { [weak self] text, address in
-            self?.testedAddress = address
+        launcher?.testAllServers(profile: profile, onlyUnchecked: onlyUnchecked, progress: { [weak self] text, addresses in
+            self?.testedAddresses = addresses
             self?.reload()
             self?.showInfo(text)
         }, completion: { [weak self] summary in
-            self?.testedAddress = nil
+            self?.testedAddresses = []
             self?.reload()
             self?.showInfo(summary)
         })
+    }
+
+    /// Counts from the next test on.
+    @objc private func atOnceChosen() {
+        UserDefaults.standard.set(atOnce.indexOfSelectedItem + serversAtOnceChoices.lowerBound, forKey: serversAtOnceKey)
     }
 
     @objc private func toggle(_ sender: NSButton) {
@@ -152,7 +167,7 @@ import AppKit
     }
 
     private func describe(_ server: PoolServer) -> String {
-        if server.address == testedAddress { return "Testing…" }
+        if testedAddresses.contains(server.address) { return "Testing…" }
         var parts: [String] = []
         let domains = Settings.load(profile).domains
         let sites = withoutZones(domains)
