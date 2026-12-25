@@ -643,7 +643,9 @@ let windowShownKey = "WindowShown"
             group.enter()
             run.tunnel.stop { group.leave() }
         }
-        group.notify(queue: .main, execute: reply)
+        // Called from a closure of its own: in the Swift 6 language mode, handing the main-actor closure itself to `notify`
+        // crashes (Swift 6.4).
+        group.notify(queue: .main) { reply() }
         // A system quit can't wait on a slow engine; the next start removes any tunnel left behind.
         if plan == .stopTunnelsQuickly { shortenWaitForSystemQuit() }
         return .terminateLater
