@@ -61,7 +61,7 @@ Type a whole address or paste a link to see where your browser sends it: "www.ex
 
 The line under the VPN's name says how it is doing: "Connected through Frankfurt, DE." names the place its traffic leaves from, "2 sites don't open." means something to look at, and "Couldn't connect." comes with **Try Again**.
 
-SiteHop checks every site when a VPN connects and every 10 minutes while it runs. When you add a site, it checks only that one; the others keep their results, and removing a site checks nothing. When a site stops opening, SiteHop switches the VPN to another server by itself, trying up to 5, and keeps the first one that opens every site. It leaves the server alone when the site doesn't open over your normal connection either, because then the site itself is probably down. A site marked ? doesn't count as failing. While a site fails, **Check Again** next to the VPN's state checks again now.
+SiteHop checks every site when a VPN connects and every 10 minutes while it runs. When you add a site, it checks only that one; the others keep their results, and removing a site checks nothing. When a site stops opening, SiteHop switches the VPN to another server by itself, trying up to 5, and keeps the first one that opens every site. Your VPN stays in use while the others are tested. It leaves the server alone when the site doesn't open over your normal connection either, because then the site itself is probably down. A site marked ? doesn't count as failing. While a site fails, **Check Again** next to the VPN's state checks again now.
 
 When your Mac loses its network, each VPN says **Offline** and the checks wait, so a missing network isn't taken for a failing site or server. When the network comes back, when you join another network, and when the Mac wakes from sleep, each VPN reconnects and checks its sites again.
 
@@ -106,7 +106,9 @@ Open Settings with **⌘,** or **Settings…** in the menu. Changes take effect 
   A change applies the next time SiteHop opens the browser. If your usual profile has SiteHop’s rules then, it relaunches without them first, with its tabs.
 
   **Block listed sites when their VPN is off** decides what listed sites do while their VPN or SiteHop is off. It is off at first: the sites open over your normal connection, where they see your own address, and go through the VPN again within about 10 seconds of it coming back. Turn it on and they don't load in that browser until the VPN is back. A change needs a relaunch of the browser; the window offers it. With either choice, a site may not load while its VPN is still connecting.
-- **Advanced:** each VPN's servers. Only ticked servers are used. **Test All Servers** checks every server with the VPN's sites and ticks those where every site opens. You rarely need this.
+- **Advanced:** each VPN's servers. Only ticked servers are used. **Test All Servers** checks every server with the VPN's sites and ticks those where every site opens. The VPN stays in use meanwhile, unless its plan allows only one connection, and keeps its server if that one passes. You rarely need this.
+
+Testing a server, also when SiteHop switches by itself, uses one more connection to your VPN provider next to the one in use. If your plan allows no further connection, SiteHop notices, and pauses the VPN while it tests: its sites then behave as when the VPN is off, and the VPN connects again at the end. No server is blamed for the refused tests. SiteHop remembers this for a week, or until you change the VPN’s profile or login. To keep the VPN in use during tests, leave one of your plan’s connections free.
 
 ## Updates
 

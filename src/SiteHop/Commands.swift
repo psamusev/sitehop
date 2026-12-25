@@ -12,8 +12,9 @@ let toolDirectories: [String] = {
             "/opt/local/bin", "/Applications/Docker.app/Contents/Resources/bin"]
 }()
 
+/// Ends the command and throws `CancellationError` once `cancelled` says so.
 func runCommand(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                environment: [String: String] = [:], currentDirectory: URL? = nil) throws -> CommandResult {
+                environment: [String: String] = [:], currentDirectory: URL? = nil, cancelled: (() -> Bool)? = nil) throws -> CommandResult {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
@@ -41,7 +42,18 @@ func runCommand(_ executable: String, _ arguments: [String], timeout: TimeInterv
     }
     // The child has its own stdout/stderr handles.
     try? pipe.fileHandleForWriting.close()
-    if finished.wait(timeout: .now() + timeout) == .timedOut {
+    let deadline = DispatchTime.now() + timeout
+    var ended = false
+    repeat {
+        ended = finished.wait(timeout: cancelled == nil ? deadline : min(deadline, .now() + 0.2)) == .success
+        if !ended, cancelled?() == true {
+            process.terminate()
+            // What the command has started should settle before the caller cleans up.
+            _ = finished.wait(timeout: .now() + 5)
+            throw CancellationError()
+        }
+    } while !ended && DispatchTime.now() < deadline
+    if !ended {
         process.terminate()
         throw SetupError("\(URL(fileURLWithPath: executable).lastPathComponent) did not respond in time.")
     }
@@ -131,7 +143,7 @@ func dockerProblem(reuse: Bool = false) -> String? {
 
 /// `timeoutMessage` replaces the default "did not respond" text when the command runs out of time.
 func dockerCommand(_ arguments: [String], timeout: TimeInterval, environment: [String: String] = [:],
-                   timeoutMessage: String? = nil) throws -> CommandResult {
+                   timeoutMessage: String? = nil, cancelled: (() -> Bool)? = nil) throws -> CommandResult {
     guard let docker = findDocker() else { throw SetupError(dockerMissingMessage, .dockerMissing) }
     // Compose plugins and credential helpers often sit next to the docker binary.
     let folder = URL(fileURLWithPath: docker).deletingLastPathComponent().path
@@ -141,7 +153,7 @@ func dockerCommand(_ arguments: [String], timeout: TimeInterval, environment: [S
     do {
         // A neutral folder: `docker compose` without -f would otherwise read a compose.yaml from the app's own directory.
         return try runCommand(docker, arguments, timeout: timeout, environment: merged,
-                              currentDirectory: FileManager.default.temporaryDirectory)
+                              currentDirectory: FileManager.default.temporaryDirectory, cancelled: cancelled)
     } catch let error as SetupError where error.message.hasSuffix("did not respond in time.") {
         if let timeoutMessage { throw SetupError(timeoutMessage, .downloadTimeout) }
         throw SetupError("The docker command did not respond in time. Check that a Docker engine is running and try again.", .dockerTimeout)

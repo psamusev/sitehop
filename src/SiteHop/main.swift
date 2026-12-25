@@ -204,7 +204,8 @@ case "--tick-servers":
     } catch { fail(error) }
 
 case "--test-servers":
-    // --test-servers [name]: test every server with the saved domain list, tick those that pass, settle on one.
+    // --test-servers [name]: test every server with the saved domain list in temporary containers, tick those that pass,
+    // then move the tunnel to one of them.
     requireDocker()
     do {
         guard let profile = profileArgument() else {
@@ -214,15 +215,28 @@ case "--test-servers":
         guard !domains.isEmpty else { throw SetupError("“\(profile)” has no domains. Set them with --set-domains.") }
         let addresses = try Pool.refresh(profile).servers.map(\.address)
         let before = Pool.load(profile).current
+        Interrupt.watch()
+        var paused = false
         let passed = runServerTests(profile: profile, addresses: addresses, domains: domains, stopAtFirstPass: false,
-                                   downloadProgress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) { index, address, result in
+                                   cancelled: { Interrupt.requested != 0 },
+                                   downloadProgress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) },
+                                   pausing: { pause in
+            paused = pause != nil
+            FileHandle.standardError.write(Data(((pause?.text ?? "The VPN is back.") + "\n").utf8))
+        }) { index, address, result in
             guard let result else { return }
             let outcome = result.reachable(for: domains) == true ? "ok"
                 : result.error.map { "tunnel failed: \($0)" } ?? "failed: " + result.failed(in: domains).joined(separator: ", ")
             print("\(index + 1)/\(addresses.count) \(address)  \(outcome)")
         }
+        if Interrupt.requested != 0 {
+            if paused { try startGluetun(profile: profile, address: before) }
+            FileHandle.standardError.write(Data("Stopped. The ticks and the running tunnel are as they were.\n".utf8))
+            exit(130)
+        }
+        Interrupt.stopWatching()
         let count = try tickReachableServers(profile: profile, domains: domains)
-        let next = serverAfterTest(Pool.load(profile), passed: passed?.address, before: before, domains: domains)
+        let next = serverAfterTest(Pool.load(profile), passed: passed?.address, before: before, domains: domains, stay: true)
         try startGluetun(profile: profile, address: next,
                          progress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
         print(count == 0 ? "No server loads every domain; ticks unchanged." : "\(count) servers ticked; using \(Pool.load(profile).current ?? "?")")
@@ -311,7 +325,9 @@ case "--print-leftover-tunnels":
     // Reads project names, one per line, from standard input and prints those a cleanup would remove. Needs no Docker.
     var listed: [String] = []
     while let line = readLine() { listed.append(line.trimmingCharacters(in: .whitespaces)) }
-    leftoverTunnelProjects(listed: listed, keep: neededTunnelProjects()).forEach { print($0) }
+    let owners = tunnelOwners()
+    leftoverTunnelProjects(listed: listed, keep: neededTunnelProjects())
+        .filter { !isRunningTest($0, owners: owners) }.forEach { print($0) }
 
 case "--overall-state":
     // Reads one profile health per line (off, stopped, working, ok, failing) and prints the menu bar icon's state.

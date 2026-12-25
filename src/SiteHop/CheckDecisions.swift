@@ -119,9 +119,10 @@ func watchAction(state: Tunnel.State, checking: Bool, serverTesting: Bool, domai
 
 /// The server to use after a test of several: the one that passed; otherwise the one used before, if it is ticked and opens
 /// every site as far as anyone can tell. Nil leaves the choice to `Pool.choose`.
-func serverAfterTest(_ pool: ServerPool, passed: String?, before: String?, domains: [String]) -> String? {
-    if let passed { return passed }
-    return pool.servers.first { $0.address == before && $0.enabled && $0.reachable(for: domains) == true }?.address
+/// With `stay`, as after a test of every server, one that does as well as any is kept, so the tunnel isn't interrupted.
+func serverAfterTest(_ pool: ServerPool, passed: String?, before: String?, domains: [String], stay: Bool = false) -> String? {
+    if let passed, !stay { return passed }
+    return pool.servers.first { $0.address == before && $0.enabled && $0.reachable(for: domains) == true }?.address ?? passed
 }
 
 /// The servers a switch tries, best first: the ticked ones other than the current, at most `serversTriedPerSwitch`.
@@ -135,4 +136,46 @@ func switchCandidates(_ pool: ServerPool, domains: [String], reusing: ReusedResu
         servers = order.sorted { $0.key < $1.key }.map(\.server)
     }
     return Array(servers.prefix(serversTriedPerSwitch))
+}
+
+/// How a server test next to the running tunnel ended, as far as its VPN connection goes.
+enum TestConnection {
+    case connected
+    /// The provider refused the login, which works for the tunnel.
+    case loginRefused
+    case failed
+}
+
+/// Decides when failed server tests may be the VPN plan's fault: a plan that allows one connection refuses every test next
+/// to the running tunnel. The suspicion is then checked by pausing the tunnel and testing a server again on its own.
+struct ConnectionLimitWatch {
+    /// A test has connected next to the tunnel, so only a refused login is still suspicious.
+    private(set) var extraConnectionWorks: Bool
+    private var failures = 0
+    /// Doubles after each pause that didn't help, so a list of dead servers doesn't interrupt the VPN again and again.
+    private var failuresNeeded = 2
+    private var pausedInVain = false
+
+    init(extraConnectionWorks: Bool) { self.extraConnectionWorks = extraConnectionWorks }
+
+    /// Whether to pause the tunnel now and test again. `last` says that no other server is left to try.
+    mutating func suspects(_ connection: TestConnection, last: Bool) -> Bool {
+        switch connection {
+        case .connected:
+            extraConnectionWorks = true
+            return false
+        case .loginRefused where !pausedInVain:
+            return true
+        case .loginRefused, .failed:
+            guard !extraConnectionWorks else { return false }
+            failures += 1
+            return failures >= failuresNeeded || last && !pausedInVain
+        }
+    }
+
+    /// The server didn't connect with the tunnel paused either.
+    mutating func pauseDidNotHelp() {
+        pausedInVain = true
+        failuresNeeded *= 2
+    }
 }

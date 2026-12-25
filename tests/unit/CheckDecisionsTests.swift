@@ -16,8 +16,13 @@ private let yesterday = Date().addingTimeInterval(-recentResultLifetime - 60)
 
 @Suite struct ServerAfterTestTests {
     private let sites = ["video.example"]
-    private func next(_ servers: [PoolServer], passed: String? = nil) -> String? {
-        serverAfterTest(makePool(servers, current: 2), passed: passed, before: "203.0.113.1", domains: sites)
+    private func next(_ servers: [PoolServer], passed: String? = nil, stay: Bool = false) -> String? {
+        serverAfterTest(makePool(servers, current: 2), passed: passed, before: "203.0.113.1", domains: sites, stay: stay)
+    }
+
+    @Test func afterATestOfEveryServerTheTunnelMovesOnlyWhenItsOwnFails() {
+        #expect(next([makeServer(1, passed: sites), makeServer(2, passed: sites)], passed: "203.0.113.2", stay: true) == "203.0.113.1")
+        #expect(next([makeServer(1, failed: sites), makeServer(2, passed: sites)], passed: "203.0.113.2", stay: true) == "203.0.113.2")
     }
 
     @Test func theServerThatPassedIsUsed() {
@@ -246,5 +251,58 @@ private let yesterday = Date().addingTimeInterval(-recentResultLifetime - 60)
                 == ["203.0.113.5", "203.0.113.3", "203.0.113.2", "203.0.113.4", "203.0.113.6"])
         #expect(addresses(switchCandidates(pool, domains: sites))
                 == ["203.0.113.2", "203.0.113.3", "203.0.113.4", "203.0.113.5", "203.0.113.6"])
+    }
+}
+
+/// When failed server tests make SiteHop pause the VPN, to see whether its plan allows only one connection.
+@Suite struct ConnectionLimitTests {
+    @Test func aRefusedLoginIsSuspiciousAtOnceAndOtherFailuresAfterTwo() {
+        var watch = ConnectionLimitWatch(extraConnectionWorks: false)
+        let answer1 = watch.suspects(.loginRefused, last: false)
+        #expect(answer1)
+        let answer2 = watch.suspects(.failed, last: false)
+        #expect(!answer2)
+        let answer3 = watch.suspects(.failed, last: false)
+        #expect(answer3)
+    }
+
+    @Test func theOnlyServerIsEnough() {
+        var watch = ConnectionLimitWatch(extraConnectionWorks: false)
+        let answer4 = watch.suspects(.failed, last: true)
+        #expect(answer4)
+    }
+
+    @Test func onceATestHasConnectedOnlyARefusedLoginIsSuspicious() {
+        var watch = ConnectionLimitWatch(extraConnectionWorks: false)
+        let answer5 = watch.suspects(.connected, last: false)
+        #expect(!answer5)
+        for _ in 0..<5 {
+            let suspicious = watch.suspects(.failed, last: true)
+            #expect(!suspicious)
+        }
+        let answer6 = watch.suspects(.loginRefused, last: false)
+        #expect(answer6)
+    }
+
+    @Test func aPauseInVainMakesTheNextOneRarer() {
+        var watch = ConnectionLimitWatch(extraConnectionWorks: false)
+        _ = watch.suspects(.failed, last: false)
+        let answer7 = watch.suspects(.failed, last: false)
+        #expect(answer7)
+        watch.pauseDidNotHelp()
+        let answer8 = watch.suspects(.loginRefused, last: true)
+        #expect(!answer8)
+        let answer9 = watch.suspects(.failed, last: false)
+        #expect(answer9)
+    }
+
+    @Test func aLimitIsForgottenAfterAWeek() {
+        var pool = makePool([])
+        #expect(!pool.testsNeedPause())
+        pool.extraConnection = ExtraConnection(works: true)
+        #expect(!pool.testsNeedPause())
+        pool.extraConnection = ExtraConnection(works: false)
+        #expect(pool.testsNeedPause())
+        #expect(!pool.testsNeedPause(now: Date().addingTimeInterval(8 * 24 * 3600)))
     }
 }

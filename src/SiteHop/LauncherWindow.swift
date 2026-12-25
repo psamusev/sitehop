@@ -15,8 +15,11 @@ let windowShownKey = "WindowShown"
     var checking = false
     /// Whether a domain check has finished on the tunnel as it runs now.
     var checkFinished = false
-    /// True while servers are being tested, so the tunnel's restarts don't start their own domain checks.
+    /// True while servers are being tested, so the tunnel's move to another one doesn't start its own domain check.
     var serverTesting = false
+    /// The test under way is Test All Servers rather than a switch: the VPN is fine and stays in use meanwhile, unless its
+    /// plan allows one connection.
+    var testingAll = false
     var results = "Domain check runs when the tunnel is ready."
     /// Where the tunnel's traffic leaves, such as "203.0.113.7 · Frankfurt, DE".
     var exit: String?
@@ -975,6 +978,7 @@ let windowShownKey = "WindowShown"
                 run.tunnel.stop {}
                 run.checking = false
                 run.serverTesting = false
+                run.testingAll = false
                 run.recheckPending = false
                 run.checkFinished = false
                 run.exit = nil
@@ -1028,12 +1032,15 @@ let windowShownKey = "WindowShown"
         if engineStopped { return "Docker isn’t running. SiteHop reconnects when it starts, or click Try Again." }
         switch run.tunnel.state {
         case .idle: return "Stopped."
-        case .starting: return run.serverTesting ? "Switching servers…" : (run.tunnel.note ?? "Connecting…")
+        case .starting:
+            if run.testingAll, let pause = run.tunnel.testPause { return "Testing servers… " + pause.text }
+            return run.serverTesting ? (run.testingAll ? "Testing servers…" : "Switching servers…") : (run.tunnel.note ?? "Connecting…")
         case .failed: return dockerMissing == nil ? "Couldn’t connect. Try again, or see Details." : "Couldn’t connect. See the message above."
         case .ready:
-            if run.serverTesting { return "Switching servers…" }
+            if run.serverTesting, !run.testingAll { return "Switching servers…" }
             let place = run.exit?.components(separatedBy: " · ").last.flatMap { $0 == "unknown" ? nil : $0 }
             let connected = place.map { "Connected through \($0)" } ?? "Connected"
+            if run.testingAll { return connected + ". Testing servers…" }
             if run.checking { return connected + ". Checking sites…" }
             let failures = run.failedCount
             if failures > 0 { return connected + ". \(failures) site\(failures == 1 ? " doesn’t" : "s don’t") open." }
@@ -1053,7 +1060,7 @@ let windowShownKey = "WindowShown"
             let state: SiteState
             if isZone(domain) {
                 state = .zone
-            } else if run.serverTesting || run.checkingDomains.contains(domain) {
+            } else if run.serverTesting && !(run.testingAll && run.tunnel.isReady) || run.checkingDomains.contains(domain) {
                 state = .checking
             } else if onHold || !run.tunnel.isReady {
                 state = .waiting
@@ -1617,7 +1624,7 @@ let windowShownKey = "WindowShown"
         let from = pool.current ?? "the current server"
         let candidates = switchCandidates(pool, domains: domains, reusing: reusing)
         run.serversTried = candidates.count + 1
-        // Each server takes a tunnel restart and a domain check, so a switch tries only the best few.
+        // Each server takes a tunnel start and a domain check, so a switch tries only the best few.
         var failingEverywhere = Set(failed)
         var triedWithResult = 0
         let reason = failed.isEmpty ? "you asked to switch away from server \(from)."
@@ -1630,6 +1637,8 @@ let windowShownKey = "WindowShown"
             return
         }
         let lead = failed.isEmpty ? "" : "✗ \(reason) "
+        // A server can come up again when it is tested twice, so each keeps its line.
+        var lines: [String: Int] = [:]
         var log = [failed.isEmpty ? "Switching away from server \(from)…" : "✗ \(reason) Switching servers…"]
         show(run, log)
         run.serverTesting = true
@@ -1641,13 +1650,14 @@ let windowShownKey = "WindowShown"
             if let result {
                 let failedHere = result.error.map { _ in "tunnel didn’t start" }
                     ?? (result.failed(in: domains).isEmpty ? nil : result.failed(in: domains).joined(separator: ", ") + " failed")
-                log[log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): \(withoutZones(domains).isEmpty ? "connects" : "every domain loads")"
+                log[lines[address] ?? log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): \(withoutZones(domains).isEmpty ? "connects" : "every domain loads")"
                 if result.error == nil {
                     triedWithResult += 1
                     failingEverywhere.formIntersection(result.failed(in: domains))
                 }
             } else {
-                log.append("Trying server \(address) (\(index + 1) of \(candidates.count))…")
+                let line = "Trying server \(address) (\(index + 1) of \(candidates.count))…"
+                if let known = lines[address] { log[known] = line } else { lines[address] = log.count; log.append(line) }
             }
             self.show(run, log)
             self.settingsWindow?.servers?.reload()
@@ -1737,10 +1747,11 @@ let windowShownKey = "WindowShown"
     }
 
     /// Launch waits until every running tunnel has finished its domain check, so the browser starts on checked tunnels.
+    /// Test All Servers leaves the checked tunnel in use, so launch doesn't wait for it.
     private func updateLaunchEnabled() {
         let active = activeRuns
         launch.isEnabled = !busy && !quitting && selectedBrowser != nil && !active.isEmpty && dockerMissing == nil && !onHold
-            && active.allSatisfy { !$0.checking && $0.checkFinished }
+            && active.allSatisfy { (!$0.checking || $0.testingAll) && $0.checkFinished }
         launch.toolTip = launch.isEnabled ? nil
             : offline ? "Needs a network connection."
             : engineStopped ? "Needs the Docker engine running."
@@ -1774,9 +1785,9 @@ let windowShownKey = "WindowShown"
         case .idle: return (.stopped, "stopped")
         case .failed: return (.failing, "couldn’t connect")
         case .starting:
-            return (.working, run.serverTesting ? "switching servers…" : "connecting…")
+            return (.working, run.testingAll ? "testing servers…" : run.serverTesting ? "switching servers…" : "connecting…")
         case .ready:
-            if run.serverTesting { return (.working, "switching servers…") }
+            if run.serverTesting { return (.working, run.testingAll ? "testing servers…" : "switching servers…") }
             if run.checking { return (.working, "checking sites…") }
             let failures = run.failedCount
             if failures > 0 { return (.failing, "\(failures) site\(failures == 1 ? " doesn’t" : "s don’t") open") }
@@ -1887,6 +1898,7 @@ let windowShownKey = "WindowShown"
         run.checkFinished = false
         guard run.serverTesting else { return }
         run.serverTesting = false
+        run.testingAll = false
         // Stopping the tunnel ends the test; the tunnel starts again when the network allows.
         run.tunnel.stop {}
         let abandon = run.onAbandon
@@ -1990,7 +2002,8 @@ let windowShownKey = "WindowShown"
 
     /// Tests every server of the profile, ticks those that load every domain, and settles on one of them.
     /// With `onlyUnchecked`, each server is tested only on domains it has no recent result for.
-    func testAllServers(profile: String, onlyUnchecked: Bool = false, progress: @escaping (String) -> Void,
+    /// `progress` gets the text to show and the server under test, nil once its test ended.
+    func testAllServers(profile: String, onlyUnchecked: Bool = false, progress: @escaping (String, String?) -> Void,
                                     completion: @escaping (String) -> Void) {
         let run = self.run(profile)
         guard !run.checking, dockerMissing == nil else { return }
@@ -2004,6 +2017,7 @@ let windowShownKey = "WindowShown"
         let addresses = Pool.load(profile).servers.map(\.address)
         guard !addresses.isEmpty else { completion("The server list is empty."); return }
         run.serverTesting = true
+        run.testingAll = true
         run.onAbandon = { completion("Stopped because the network changed. Test again once it’s back.") }
         setChecking(run, true)
         show(run, ["Testing \(addresses.count) servers…"])
@@ -2013,10 +2027,11 @@ let windowShownKey = "WindowShown"
             let text = result == nil ? "Testing server \(index + 1) of \(addresses.count): \(address)…"
                                      : "Tested server \(index + 1) of \(addresses.count): \(address)"
             if let self, let run, self.runs[run.name] === run { self.show(run, [text]) }
-            progress(text)
+            progress(text, result == nil ? address : nil)
         }, completion: { [weak self, weak run] _, failure in
             guard let self, let run, self.runs[run.name] === run else { return }
             run.serverTesting = false
+            run.testingAll = false
             run.onAbandon = nil
             // Sites removed during the test lose the results it stored for them.
             let domains = run.settings.domains
