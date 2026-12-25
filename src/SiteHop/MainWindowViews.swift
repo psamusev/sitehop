@@ -63,10 +63,11 @@ struct SiteRow: Equatable {
     var noteIsWarning = false
 }
 
-/// A table that reports the Delete key, for removing the selected row, and Return, for editing it.
+/// A table that reports the Delete key, for removing the selected row, Return, for editing or opening it, and Escape.
 final class KeyTable: NSTableView {
     var onDelete: ((Int) -> Void)?
     var onReturn: ((Int) -> Void)?
+    var onEscape: (() -> Void)?
 
     override func keyDown(with event: NSEvent) {
         // Delete (backspace) and forward delete.
@@ -77,6 +78,10 @@ final class KeyTable: NSTableView {
         // Return and the keypad's Enter, as in Finder.
         if event.keyCode == 36 || event.keyCode == 76, selectedRow >= 0, let onReturn {
             onReturn(selectedRow)
+            return
+        }
+        if event.keyCode == 53, let onEscape {
+            onEscape()
             return
         }
         super.keyDown(with: event)
@@ -94,6 +99,7 @@ final class KeyTable: NSTableView {
 @MainActor final class VPNList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     let view = NSStackView()
     private let table = KeyTable()
+    var keyView: NSView { table }
     private let buttons = NSSegmentedControl()
     private var items: [(name: String, color: NSColor, tip: String)] = []
     private var reloading = false
@@ -291,6 +297,55 @@ final class SiteCell: NSTableCellView {
     }
 }
 
+/// The icon that shows how a site is doing, with a label for VoiceOver.
+@MainActor func siteIcon(_ state: SiteState) -> NSView {
+    let icon: NSView
+    switch state {
+    case .checking:
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.startAnimation(nil)
+        icon = spinner
+    default:
+        let (symbol, color): (String, NSColor) = {
+            switch state {
+            case .works: return ("checkmark.circle.fill", .systemGreen)
+            case .fails: return ("xmark.circle.fill", .systemRed)
+            case .unclear: return ("questionmark.circle.fill", .secondaryLabelColor)
+            default: return ("", .secondaryLabelColor)
+            }
+        }()
+        let image = NSImageView(image: symbol.isEmpty ? dashedCircle()
+                                : NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        image.contentTintColor = color
+        icon = image
+    }
+    icon.setAccessibilityLabel({
+        switch state {
+        case .works: return "Works"
+        case .fails: return "Doesn’t open"
+        case .unclear: return "Can’t tell"
+        case .checking: return "Checking"
+        case .unchecked: return "Not checked yet"
+        case .waiting: return "Waiting for the VPN"
+        case .zone: return "Not checked"
+        }
+    }())
+    return icon
+}
+
+/// The line under a site's name; nil when there is nothing to say.
+@MainActor func siteNote(_ site: SiteRow) -> NSTextField? {
+    guard let note = site.note else { return nil }
+    let label = NSTextField(labelWithString: note)
+    label.font = .systemFont(ofSize: 11)
+    label.textColor = site.noteIsWarning ? .systemOrange : .secondaryLabelColor
+    label.lineBreakMode = .byTruncatingTail
+    label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return label
+}
+
 /// The sites of one VPN, one row each with its status, and an "Add a site" row at the end. A site is edited by
 /// double-clicking it, pressing Return on it or choosing Edit from its right-click menu.
 @MainActor final class SiteList: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
@@ -406,6 +461,16 @@ final class SiteCell: NSTableCellView {
     private var addFieldHasCursor: Bool {
         guard let editor = view.window?.firstResponder as? NSTextView, editor.isFieldEditor else { return false }
         return editor.delegate === addField
+    }
+
+    func focus() { view.window?.makeFirstResponder(table) }
+
+    /// Selects a site's row and gives it the keyboard, after a search found it.
+    func select(_ domain: String) {
+        guard let row = rows.firstIndex(where: { $0.domain == domain }) else { return }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+        view.window?.makeFirstResponder(table)
     }
 
     /// Puts the cursor in the "Add a site" row.
@@ -545,39 +610,7 @@ final class SiteCell: NSTableCellView {
             return stack
         }
         let site = rows[row]
-        let icon: NSView
-        switch site.state {
-        case .checking:
-            let spinner = NSProgressIndicator()
-            spinner.style = .spinning
-            spinner.controlSize = .small
-            spinner.startAnimation(nil)
-            icon = spinner
-        default:
-            let (symbol, color): (String, NSColor) = {
-                switch site.state {
-                case .works: return ("checkmark.circle.fill", .systemGreen)
-                case .fails: return ("xmark.circle.fill", .systemRed)
-                case .unclear: return ("questionmark.circle.fill", .secondaryLabelColor)
-                default: return ("", .secondaryLabelColor)
-                }
-            }()
-            let image = NSImageView(image: symbol.isEmpty ? dashedCircle()
-                                    : NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
-            image.contentTintColor = color
-            icon = image
-        }
-        icon.setAccessibilityLabel({
-            switch site.state {
-            case .works: return "Works"
-            case .fails: return "Doesn’t open"
-            case .unclear: return "Can’t tell"
-            case .checking: return "Checking"
-            case .unchecked: return "Not checked yet"
-            case .waiting: return "Waiting for the VPN"
-            case .zone: return "Not checked"
-            }
-        }())
+        let icon = siteIcon(site.state)
         let cell = SiteCell()
         let name = cell.name
         name.stringValue = site.domain
@@ -587,14 +620,7 @@ final class SiteCell: NSTableCellView {
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 1
-        if let note = site.note {
-            let label = NSTextField(labelWithString: note)
-            label.font = .systemFont(ofSize: 11)
-            label.textColor = site.noteIsWarning ? .systemOrange : .secondaryLabelColor
-            label.lineBreakMode = .byTruncatingTail
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            text.addArrangedSubview(label)
-        }
+        if let note = siteNote(site) { text.addArrangedSubview(note) }
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let remove = NSButton(image: NSImage(systemSymbolName: "minus.circle", accessibilityDescription: "Remove") ?? NSImage(),
                               target: self, action: #selector(removeClicked(_:)))

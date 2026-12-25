@@ -54,10 +54,12 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [Updates.swift](../src/SiteHop/Updates.swift) | Check for Updates and the automatic checks |
 | [QuitReason.swift](../src/SiteHop/QuitReason.swift) | Telling the user's quit from logout, restart and shutdown, and what each does |
 | [MainWindowViews.swift](../src/SiteHop/MainWindowViews.swift) | The window's sidebar of VPNs and its site rows |
+| [SearchResults.swift](../src/SiteHop/SearchResults.swift) | The search results that take the place of the selected VPN |
 | [SettingsWindow.swift](../src/SiteHop/SettingsWindow.swift) | The Settings window (General, Browser, Advanced) and the login item |
 | [ServersPane.swift](../src/SiteHop/ServersPane.swift) | A profile's server list in Settings → Advanced, and the import sheet's zip choice |
 | [Browser.swift](../src/SiteHop/Browser.swift) | Known Chromium browsers, usual and separate modes, launch arguments |
 | [Domains.swift](../src/SiteHop/Domains.swift) | Domain validation, routes across profiles, overlap detection, PAC generation |
+| [SiteSearch.swift](../src/SiteHop/SiteSearch.swift) | What a search finds across profiles, and which one a host goes through |
 | [Profiles.swift](../src/SiteHop/Profiles.swift) | OpenVPN profile conversion, `.zip` unpacking, profile storage |
 | [Settings.swift](../src/SiteHop/Settings.swift) | Per-profile domains and port |
 | [Storage.swift](../src/SiteHop/Storage.swift) | Reading and writing `settings.json` and `servers.json`: format version, atomic writes, moving aside unreadable files |
@@ -94,6 +96,7 @@ exe='bin/SiteHop.app/Contents/MacOS/SiteHop'   # or /Applications/SiteHop.app/Co
 "$exe" --list-profiles                     # profiles with port and domain count; * marks the window's profile
 printf '%s\n' example.com example.org | "$exe" --set-domains 'Name'   # '*.com' is a whole zone; empty input turns the profile off
 "$exe" --print-profiles-pac                # the PAC the browser gets, for all profiles
+"$exe" --which www.example.com             # the profile a host or link goes through, by the same rules as the PAC
 "$exe" --convert-profile ~/Downloads/vpn.zip [profile-in-zip]   # print the converted config, write nothing
 "$exe" --import-profile ~/Downloads/vpn.zip 'Name' [profile-in-zip] < credentials   # username and password lines; a name in use is replaced
 "$exe" --set-credentials 'Name' < credentials   # change the username and password in place
