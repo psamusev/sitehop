@@ -65,7 +65,7 @@ Using the app is the same as with a release (see [Using SiteHop](usage.md)), exc
 | [Storage.swift](../src/SiteHop/Storage.swift) | Reading and writing `settings.json` and `servers.json`: format version, atomic writes, moving aside unreadable files |
 | [ServerPool.swift](../src/SiteHop/ServerPool.swift) | DNS resolution, server lists, ranking and choosing, the runtime `profile.conf` |
 | [Gluetun.swift](../src/SiteHop/Gluetun.swift) | Compose projects, per-profile lock, start, stop, removing leftover containers |
-| [ServerTest.swift](../src/SiteHop/ServerTest.swift) | Server tests in temporary containers, their locks and cancelling them |
+| [ServerTest.swift](../src/SiteHop/ServerTest.swift) | Server tests in temporary containers, their locks, cancelling them, and pausing the tunnel when the plan allows one connection |
 | [Tunnel.swift](../src/SiteHop/Tunnel.swift) | One profile's tunnel state for the window |
 | [DomainCheck.swift](../src/SiteHop/DomainCheck.swift) | Loading domains through a tunnel and directly, and the exit lookup |
 | [EventLog.swift](../src/SiteHop/EventLog.swift) | The log of recent events: kinds and reasons as fixed codes |

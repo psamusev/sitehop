@@ -106,9 +106,9 @@ Open Settings with **⌘,** or **Settings…** in the menu. Changes take effect 
   A change applies the next time SiteHop opens the browser. If your usual profile has SiteHop’s rules then, it relaunches without them first, with its tabs.
 
   **Block listed sites when their VPN is off** decides what listed sites do while their VPN or SiteHop is off. It is off at first: the sites open over your normal connection, where they see your own address, and go through the VPN again within about 10 seconds of it coming back. Turn it on and they don't load in that browser until the VPN is back. A change needs a relaunch of the browser; the window offers it. With either choice, a site may not load while its VPN is still connecting.
-- **Advanced:** each VPN's servers. Only ticked servers are used. **Test All Servers** checks every server with the VPN's sites and ticks those where every site opens. The VPN stays in use meanwhile, and keeps its server if that one passes. You rarely need this.
+- **Advanced:** each VPN's servers. Only ticked servers are used. **Test All Servers** checks every server with the VPN's sites and ticks those where every site opens. The VPN stays in use meanwhile, unless its plan allows only one connection, and keeps its server if that one passes. You rarely need this.
 
-Testing a server, also when SiteHop switches by itself, uses one more connection to your VPN provider next to the one in use. If your plan allows only a few devices at once, leave one free: at the limit, the provider may refuse the test or drop a connection.
+Testing a server, also when SiteHop switches by itself, uses one more connection to your VPN provider next to the one in use. If your plan allows no further connection, SiteHop notices, and pauses the VPN while it tests: its sites then behave as when the VPN is off, and the VPN connects again at the end. No server is blamed for the refused tests. SiteHop remembers this for a week, or until you change the VPN’s profile or login. To keep the VPN in use during tests, leave one of your plan’s connections free.
 
 ## Updates
 

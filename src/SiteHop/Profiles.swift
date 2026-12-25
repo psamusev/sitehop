@@ -399,6 +399,7 @@ enum ProfileStore {
                 }
             }
         }
+        Pool.forgetExtraConnection(name)
     }
 
     /// Saves a converted profile and its credentials, replacing a profile of the same name.
@@ -449,5 +450,6 @@ enum ProfileStore {
             try? manager.removeItem(at: staging)
             throw error
         }
+        Pool.forgetExtraConnection(name)
     }
 }

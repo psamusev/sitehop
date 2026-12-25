@@ -22,7 +22,7 @@ import AppKit
         self.profile = profile
         self.launcher = launcher
         super.init()
-        let explanation = NSTextField(wrappingLabelWithString: "SiteHop uses only ticked servers. Test All Servers checks each server on the sites it has no recent result for, then ticks those where every site loads. Test Again checks every site on every server. The VPN stays in use meanwhile.")
+        let explanation = NSTextField(wrappingLabelWithString: "SiteHop uses only ticked servers. Test All Servers checks each server on the sites it has no recent result for, then ticks those where every site loads. Test Again checks every site on every server. The VPN stays in use meanwhile, unless its plan allows only one connection.")
         explanation.textColor = .secondaryLabelColor
         explanation.font = .systemFont(ofSize: 12)
         info.textColor = .secondaryLabelColor

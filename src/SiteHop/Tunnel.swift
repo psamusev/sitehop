@@ -9,6 +9,8 @@ import Foundation
     private(set) var state: State = .idle { didSet { onChange?(state) } }
     /// What a slow start is doing right now, such as downloading the tunnel software. Main thread only.
     private(set) var note: String?
+    /// Set while the tunnel is stopped for a server test. Main thread only.
+    private(set) var testPause: TestPause?
     private var started = false
     private var generation = 0
     /// The server test under way, if any.
@@ -30,6 +32,7 @@ import Foundation
         let current = generation
         started = true
         note = nil
+        testPause = nil
         state = .starting
         let profile = profile
         let report = noteReporter(current)
@@ -61,6 +64,7 @@ import Foundation
 
     private func settle(_ failure: String?) {
         note = nil
+        testPause = nil
         state = failure.map { .failed($0) } ?? .ready
         let pending = waiters
         waiters = []
@@ -81,7 +85,8 @@ import Foundation
     }
 
     /// Tests servers in temporary containers, then moves the tunnel to the first that passed, or to the best ticked
-    /// one. It stays where it is when no other server did better, and after a test of every server if its own passed. A ready tunnel stays ready and in use until that move.
+    /// one. It stays where it is when no other server did better, and after a test of every server if its own passed. A ready
+    /// tunnel stays ready and in use until that move, unless the VPN plan allows one connection (`testPause`).
     /// `progress` and `completion` run on the main thread. Starting or stopping the tunnel abandons the run.
     func testServers(_ addresses: [String], domains: [String], stopAtFirstPass: Bool, tickReachable: Bool,
                      reusing: ReusedResults = .none,
@@ -96,6 +101,7 @@ import Foundation
         let wasReady = isReady
         started = true
         note = nil
+        testPause = nil
         if !wasReady { state = .starting }
         let report = noteReporter(current)
         queue.async {
@@ -105,7 +111,15 @@ import Foundation
             let passed = runServerTests(profile: profile, addresses: addresses, domains: domains,
                                         stopAtFirstPass: stopAtFirstPass, reusing: reusing,
                                         cancelled: { cancellation.isCancelled },
-                                        downloadProgress: report) { index, address, result in
+                                        downloadProgress: report,
+                                        pausing: { pause in
+                DispatchQueue.main.async {
+                    guard current == self.generation else { return }
+                    guard let pause else { self.settle(nil); return }
+                    self.testPause = pause
+                    self.state = .starting
+                }
+            }) { index, address, result in
                 DispatchQueue.main.async { if current == self.generation { progress(index, address, result) } }
             }
             if cancellation.isCancelled { return }
@@ -136,6 +150,7 @@ import Foundation
         generation += 1
         test?.cancel()
         note = nil
+        testPause = nil
         let pending = waiters
         waiters = []
         pending.forEach { $0("The tunnel stopped.") }

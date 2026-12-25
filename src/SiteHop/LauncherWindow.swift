@@ -17,7 +17,8 @@ let windowShownKey = "WindowShown"
     var checkFinished = false
     /// True while servers are being tested, so the tunnel's move to another one doesn't start its own domain check.
     var serverTesting = false
-    /// The test under way is Test All Servers rather than a switch: the VPN is fine and stays in use meanwhile.
+    /// The test under way is Test All Servers rather than a switch: the VPN is fine and stays in use meanwhile, unless its
+    /// plan allows one connection.
     var testingAll = false
     var results = "Domain check runs when the tunnel is ready."
     /// Where the tunnel's traffic leaves, such as "203.0.113.7 · Frankfurt, DE".
@@ -1031,7 +1032,9 @@ let windowShownKey = "WindowShown"
         if engineStopped { return "Docker isn’t running. SiteHop reconnects when it starts, or click Try Again." }
         switch run.tunnel.state {
         case .idle: return "Stopped."
-        case .starting: return run.serverTesting ? (run.testingAll ? "Testing servers…" : "Switching servers…") : (run.tunnel.note ?? "Connecting…")
+        case .starting:
+            if run.testingAll, let pause = run.tunnel.testPause { return "Testing servers… " + pause.text }
+            return run.serverTesting ? (run.testingAll ? "Testing servers…" : "Switching servers…") : (run.tunnel.note ?? "Connecting…")
         case .failed: return dockerMissing == nil ? "Couldn’t connect. Try again, or see Details." : "Couldn’t connect. See the message above."
         case .ready:
             if run.serverTesting, !run.testingAll { return "Switching servers…" }
@@ -1634,6 +1637,8 @@ let windowShownKey = "WindowShown"
             return
         }
         let lead = failed.isEmpty ? "" : "✗ \(reason) "
+        // A server can come up again when it is tested twice, so each keeps its line.
+        var lines: [String: Int] = [:]
         var log = [failed.isEmpty ? "Switching away from server \(from)…" : "✗ \(reason) Switching servers…"]
         show(run, log)
         run.serverTesting = true
@@ -1645,13 +1650,14 @@ let windowShownKey = "WindowShown"
             if let result {
                 let failedHere = result.error.map { _ in "tunnel didn’t start" }
                     ?? (result.failed(in: domains).isEmpty ? nil : result.failed(in: domains).joined(separator: ", ") + " failed")
-                log[log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): \(withoutZones(domains).isEmpty ? "connects" : "every domain loads")"
+                log[lines[address] ?? log.count - 1] = failedHere.map { "✗ \(address): \($0)" } ?? "✓ \(address): \(withoutZones(domains).isEmpty ? "connects" : "every domain loads")"
                 if result.error == nil {
                     triedWithResult += 1
                     failingEverywhere.formIntersection(result.failed(in: domains))
                 }
             } else {
-                log.append("Trying server \(address) (\(index + 1) of \(candidates.count))…")
+                let line = "Trying server \(address) (\(index + 1) of \(candidates.count))…"
+                if let known = lines[address] { log[known] = line } else { lines[address] = log.count; log.append(line) }
             }
             self.show(run, log)
             self.settingsWindow?.servers?.reload()

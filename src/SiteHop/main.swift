@@ -216,15 +216,21 @@ case "--test-servers":
         let addresses = try Pool.refresh(profile).servers.map(\.address)
         let before = Pool.load(profile).current
         Interrupt.watch()
+        var paused = false
         let passed = runServerTests(profile: profile, addresses: addresses, domains: domains, stopAtFirstPass: false,
                                    cancelled: { Interrupt.requested != 0 },
-                                   downloadProgress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) { index, address, result in
+                                   downloadProgress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) },
+                                   pausing: { pause in
+            paused = pause != nil
+            FileHandle.standardError.write(Data(((pause?.text ?? "The VPN is back.") + "\n").utf8))
+        }) { index, address, result in
             guard let result else { return }
             let outcome = result.reachable(for: domains) == true ? "ok"
                 : result.error.map { "tunnel failed: \($0)" } ?? "failed: " + result.failed(in: domains).joined(separator: ", ")
             print("\(index + 1)/\(addresses.count) \(address)  \(outcome)")
         }
         if Interrupt.requested != 0 {
+            if paused { try startGluetun(profile: profile, address: before) }
             FileHandle.standardError.write(Data("Stopped. The ticks and the running tunnel are as they were.\n".utf8))
             exit(130)
         }

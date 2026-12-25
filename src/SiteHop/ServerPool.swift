@@ -165,9 +165,27 @@ struct PoolServer: Codable, Equatable {
     }
 }
 
+/// Whether the VPN provider lets a server test connect next to the VPN's own connection, and when that was seen.
+struct ExtraConnection: Codable, Equatable {
+    var works: Bool
+    var at = Date()
+}
+
+/// How long a connection limit is remembered, in case the plan changes or another device had taken the last connection.
+let connectionLimitLifetime: TimeInterval = 7 * 24 * 3600
+
 struct ServerPool: Codable {
     var servers: [PoolServer] = []
     var current: String?
+    /// Nil until a server test has shown it.
+    var extraConnection: ExtraConnection?
+
+    /// Whether the VPN has to be paused while servers are tested.
+    func testsNeedPause(now: Date = Date()) -> Bool {
+        guard let extraConnection, !extraConnection.works else { return false }
+        return now.timeIntervalSince(extraConnection.at) < connectionLimitLifetime
+    }
+
     var currentServer: PoolServer? { servers.first { $0.address == current } }
     /// The place of the server in use in the list, from 1: what the event log and the diagnostics report call it.
     var currentNumber: Int? { number(of: current) }
@@ -206,12 +224,13 @@ struct ServerPool: Codable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case version, servers, current }
+    private enum CodingKeys: String, CodingKey { case version, servers, current, extraConnection }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         servers = try container.decodeIfPresent([PoolServer].self, forKey: .servers) ?? []
         current = try container.decodeIfPresent(String.self, forKey: .current)
+        extraConnection = try container.decodeIfPresent(ExtraConnection.self, forKey: .extraConnection)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -219,6 +238,7 @@ struct ServerPool: Codable {
         try container.encode(storedFormatVersion, forKey: .version)
         try container.encode(servers, forKey: .servers)
         try container.encodeIfPresent(current, forKey: .current)
+        try container.encodeIfPresent(extraConnection, forKey: .extraConnection)
     }
 }
 
@@ -276,6 +296,12 @@ enum Pool {
         try? update(profile) { pool in
             for index in pool.servers.indices { pool.servers[index].keepResults(for: domains) }
         }
+    }
+
+    /// Forgets how many connections the plan allows, because the profile or its login changed.
+    static func forgetExtraConnection(_ profile: String) {
+        guard load(profile).extraConnection != nil else { return }
+        try? update(profile) { $0.extraConnection = nil }
     }
 
     /// The domains with no result on the server in use. All of them when no server has been tested.
