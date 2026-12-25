@@ -2,8 +2,8 @@ name: Release
 
 # The Release button: Actions → Release → Run workflow, on main.
 #   prepare  works out the version and checks the tag and the changelog
-#   app      builds each app once, with that version, and tests it; unit runs the unit tests
-#   macos-15 tests the same apps on macOS 15
+#   build    builds each app once, with that version, and tests the Apple silicon one; unit runs the unit tests
+#   macos-15 tests the same apps on macOS 15, the Intel one on an Intel Mac
 #   tag      commits "Release X.Y.Z" to main (the version and the CHANGELOG entries under it) and tags it
 #   publish  puts the zips that were tested into the GitHub release; nothing is built again
 # If it fails before the push, nothing changed: fix the cause and run it again, or use "Re-run failed jobs" if a runner
@@ -80,15 +80,9 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   # The next three jobs are those of tests.yml, with the new version in the apps.
-  app:
-    name: ${{ matrix.name }}
+  build:
+    name: Build and test
     needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Apple silicon, kind: apple-silicon, tests: test }
-          - { name: Intel through Rosetta, kind: intel, tests: "test:intel" }
     runs-on: xcode-27 # macOS 27 on Apple silicon
     timeout-minutes: 20
     env:
@@ -101,12 +95,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: ./.github/actions/build-app
+      - uses: ./.github/actions/build-apps
         with:
-          kind: ${{ matrix.kind }}
           version: ${{ needs.prepare.outputs.version }}
-      - name: Test
-        run: npm run ${{ matrix.tests }}
+      - name: Test the Apple silicon app
+        run: npm test
 
   unit:
     name: Unit tests
@@ -127,7 +120,7 @@ jobs:
 
   macos-15:
     name: ${{ matrix.name }}
-    needs: app
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -145,20 +138,20 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v8
         with:
-          name: SiteHop-${{ matrix.kind }}
+          name: SiteHop
           path: zip
       - name: Unpack the app built on macOS 27
         run: |
           sw_vers && uname -m
           mkdir -p bin
-          ditto -x -k zip/*.zip bin
+          ditto -x -k zip/SiteHop-*-${{ matrix.kind }}.zip bin
           codesign --verify --strict bin/SiteHop.app
       - name: Test
         run: npm run ${{ matrix.tests }}
 
   tag:
     name: Commit and tag
-    needs: [prepare, app, unit, macos-15]
+    needs: [prepare, build, unit, macos-15]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -176,8 +169,7 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v8
         with:
-          pattern: SiteHop-*
-          merge-multiple: true
+          name: SiteHop
           path: zip
 
       - name: Require that main hasn't moved
@@ -228,8 +220,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: SiteHop-*
-          merge-multiple: true
+          name: SiteHop
 
       - name: Check both apps against the tag
         run: |

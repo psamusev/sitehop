@@ -14,17 +14,11 @@ concurrency:
 permissions:
   contents: read
 
-# Three jobs side by side: none needs another's build, and one that fails doesn't stop the others.
-# Then both apps are tested on macOS 15, the oldest they run on, without building them again.
+# Both apps are built once, on macOS 27, with the unit tests alongside. The Apple silicon app is tested there and on
+# macOS 15, the oldest macOS they run on. The Intel app is tested on an Intel Mac; no Intel Mac runs macOS 27.
 jobs:
-  app:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Apple silicon, kind: apple-silicon, tests: test }
-          - { name: Intel through Rosetta, kind: intel, tests: "test:intel" }
+  build:
+    name: Build and test
     runs-on: xcode-27 # macOS 27 on Apple silicon
     timeout-minutes: 20
     env:
@@ -37,11 +31,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: ./.github/actions/build-app
-        with:
-          kind: ${{ matrix.kind }}
-      - name: Test
-        run: npm run ${{ matrix.tests }}
+      - uses: ./.github/actions/build-apps
+      - name: Test the Apple silicon app
+        run: npm test
 
   unit:
     name: Unit tests
@@ -61,7 +53,7 @@ jobs:
 
   macos-15:
     name: ${{ matrix.name }}
-    needs: app
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -79,13 +71,13 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v8
         with:
-          name: SiteHop-${{ matrix.kind }}
+          name: SiteHop
           path: zip
       - name: Unpack the app built on macOS 27
         run: |
           sw_vers && uname -m
           mkdir -p bin
-          ditto -x -k zip/*.zip bin
+          ditto -x -k zip/SiteHop-*-${{ matrix.kind }}.zip bin
           codesign --verify --strict bin/SiteHop.app
       - name: Test
         run: npm run ${{ matrix.tests }}

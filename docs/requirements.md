@@ -17,4 +17,4 @@ Your usual network connection, or a VPN you keep on, carries everything that isn
 
 SiteHop routes websites in the browser, not other apps. Safari and Firefox are not supported, and neither is planned. Safari has no proxy setting of its own: routing it would mean changing the proxy settings of the whole Mac, which SiteHop never does. Firefox can't be given the rules when it starts.
 
-Tested with macOS 27.2 on Apple silicon (the Intel app only through Rosetta), Docker Desktop 29.10 with Compose 5.8, and Chrome 158. Other engines and browsers in the lists above are supported by design but untested.
+Tested with macOS 27.2 on Apple silicon, Docker Desktop 29.10 with Compose 5.8, and Chrome 158. The automated tests, which use no real VPN, also run on macOS 15, on Apple silicon and on an Intel Mac. Other engines and browsers in the lists above are supported by design but untested.

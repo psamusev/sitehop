@@ -131,11 +131,18 @@ npm run test:unit      # unit tests
 
 ## Continuous integration
 
-[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main`. Three jobs run side by side on GitHub's `xcode-27` runner (macOS 27, Apple silicon), with the Command Line Tools instead of Xcode (`DEVELOPER_DIR`), so they build and test as on a Mac without Xcode: the Apple silicon app with the end-to-end tests, the Intel app with the same tests through Rosetta, and the unit tests. A newer push to the same branch or pull request cancels the run it replaces.
+[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main`. A newer push to the same branch or pull request cancels the run it replaces.
 
-Each app is built once and zipped, by the action [build-app](../.github/actions/build-app/action.yml) that releases use too. Its signature, its processor and its oldest macOS (15.0) are checked, and the end-to-end tests run on the app from the zip. When both apps have passed, the same zips are tested under macOS 15: on `macos-15` for Apple silicon, and on `macos-15-intel`, an Intel Mac, for the Intel app. The end-to-end tests start the app but don't look at its window, so check changes to the window yourself.
+| Job | Runner | What it does |
+| --- | --- | --- |
+| Build and test | `xcode-27`: macOS 27, Apple silicon | Builds both apps and runs the end-to-end tests on the Apple silicon one |
+| Unit tests | `xcode-27` | Runs the unit tests, alongside the build |
+| Apple silicon on macOS 15 | `macos-15` | Runs the end-to-end tests on the same build |
+| Intel on macOS 15 | `macos-15-intel`: an Intel Mac | Runs the end-to-end tests on the same build |
 
-If GitHub has no free Mac for a job, it cancels the job after a while. **Re-run failed jobs** starts it again, with the app that was already built if it only waited for macOS 15.
+The first two use the Command Line Tools instead of Xcode (`DEVELOPER_DIR`), so they build and test as on a Mac without Xcode. The action [build-apps](../.github/actions/build-apps/action.yml), which releases use too, builds and zips each app and checks its signature, its processor and its oldest macOS (15.0). The tests run on the apps from the zips. No Intel Mac runs macOS 27, so the Intel app isn't tested there; `npm run test:intel` tests it through Rosetta on your Mac. The end-to-end tests start the app but don't look at its window, so check changes to the window yourself.
+
+If GitHub has no free Mac for a job, it cancels the job after a while. **Re-run failed jobs** starts it again, with the apps that were already built if it only waited for macOS 15.
 
 ### Releases
 
