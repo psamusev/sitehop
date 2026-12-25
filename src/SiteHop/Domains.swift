@@ -108,6 +108,27 @@ func overlaps(_ profiles: [(name: String, settings: ProfileSettings)]) -> [(doma
     return order.compactMap { owners[$0]!.count > 1 ? ($0, owners[$0]!) : nil }
 }
 
+/// The end of the host names a rule covers: the domain itself, or `com` for the zone `*.com`.
+func ruleSuffix(_ domain: String) -> String { isZone(domain) ? String(domain.dropFirst(2)) : domain }
+
+/// Whether a rule takes a host, as in the PAC: the domain itself or anything under it.
+func ruleCovers(_ domain: String, host: String) -> Bool {
+    let suffix = ruleSuffix(domain)
+    return host == suffix || host.hasSuffix("." + suffix)
+}
+
+/// The routes in the order the PAC tries them: the longest first, and equally long ones as they come.
+func pacOrder(_ routes: [Route]) -> [Route] {
+    routes.enumerated()
+        .sorted { (ruleSuffix($0.element.domain).count, -$0.offset) > (ruleSuffix($1.element.domain).count, -$1.offset) }
+        .map(\.element)
+}
+
+/// The route the PAC picks for a lowercase host without a trailing dot; nil when it uses the normal connection.
+func matchingRoute(_ host: String, in routes: [Route]) -> Route? {
+    pacOrder(routes).first { ruleCovers($0.domain, host: host) }
+}
+
 func makePAC(_ domains: [String], blocking: Bool) throws -> String {
     try makePAC(routes: domains.map { Route(domain: $0, port: firstProxyPort) }, blocking: blocking)
 }
@@ -121,10 +142,7 @@ func makePAC(_ domains: [String], blocking: Bool) throws -> String {
 /// 10 seconds, which the browser hasn't marked as failed. Browsers resolve `*.localhost` to the loopback themselves,
 /// trying ::1 first, which another program could be using; that is why the plain address comes before it.
 func makePAC(routes: [Route], blocking: Bool) throws -> String {
-    let sorted = routes.map { Route(domain: isZone($0.domain) ? String($0.domain.dropFirst(2)) : $0.domain, port: $0.port) }
-        .enumerated()
-        .sorted { ($0.element.domain.count, -$0.offset) > ($1.element.domain.count, -$1.offset) }
-        .map { [$0.element.domain, "\($0.element.port)"] }
+    let sorted = pacOrder(routes).map { [ruleSuffix($0.domain), "\($0.port)"] }
     let json = String(decoding: try JSONSerialization.data(withJSONObject: sorted), as: UTF8.self)
     let answer = blocking
         ? #"return "PROXY 127.0.0.1:" + port;"#

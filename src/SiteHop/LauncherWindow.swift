@@ -50,18 +50,27 @@ let windowShownKey = "WindowShown"
     var isActive: Bool { !settings.domains.isEmpty }
 }
 
-@MainActor final class Launcher: NSObject, NSApplicationDelegate {
+@MainActor final class Launcher: NSObject, NSApplicationDelegate, NSSearchFieldDelegate, NSToolbarDelegate {
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 540),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
     private let vpnList = VPNList()
     private let siteList = SiteList()
+    /// In the toolbar, which belongs to the whole window, because it searches the sites of every VPN.
+    private let searchItem = NSSearchToolbarItem(itemIdentifier: NSToolbarItem.Identifier("search"))
+    private var searchField: NSSearchField { searchItem.searchField }
+    /// Takes the place of the selected VPN's views (`vpnViews`) while something is typed in the search field.
+    private let searchResults = SearchResults()
+    private var vpnViews: [NSView] = []
+    private var searching = false
     private let nameLabel = NSTextField(labelWithString: "")
     /// Under the VPN's name: how it is doing, in plain words.
     private let stateLabel = NSTextField(wrappingLabelWithString: "")
     private let tryAgainButton = NSButton()
     private let detailsButton = NSButton()
     private let detailsBox = NSStackView()
+    /// Whether Details is open; a search hides it meanwhile.
+    private var detailsShown = false
     private let detailsText = NSTextView()
     /// In the header while a site fails: checks the VPN's sites again now, without waiting for the 10-minute check.
     private let checkAgainButton = NSButton()
@@ -251,6 +260,21 @@ let windowShownKey = "WindowShown"
         siteList.onAdd = { [weak self] text in self?.addSite(text) ?? false }
         siteList.onRemove = { [weak self] domain in self?.removeSite(domain) }
         siteList.onEdit = { [weak self] old, text in self?.editSite(old, text) ?? false }
+        searchField.placeholderString = "Search all sites"
+        searchField.toolTip = "Find a site in every VPN, or paste a link to see where it goes"
+        searchField.sendsSearchStringImmediately = true
+        searchField.target = self
+        searchField.action = #selector(searchChanged)
+        searchField.delegate = self
+        searchResults.onOpen = { [weak self] name, domain in self?.openFound(name, domain) }
+        searchResults.onEscape = { [weak self] in self?.leaveSearch() }
+        let toolbar = NSToolbar(identifier: "SiteHopMain")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.allowsDisplayModeCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
 
         let sidebar = NSVisualEffectView()
         sidebar.material = .sidebar
@@ -362,19 +386,22 @@ let windowShownKey = "WindowShown"
         bottom.spacing = 12
 
         let detailsRow = NSStackView(views: [detailsButton, NSView()])
-        let content = NSStackView(views: [dockerBanner, header, siteList.view, detailsRow, detailsBox, noBrowser, relaunchNote, bottom])
+        let content = NSStackView(views: [dockerBanner, header, siteList.view, searchResults.view, detailsRow, detailsBox, noBrowser, relaunchNote, bottom])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 10
         content.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 16, right: 20)
         content.setCustomSpacing(14, after: header)
         content.setCustomSpacing(4, after: siteList.view)
-        for view in [dockerBanner, header, siteList.view, detailsRow, detailsBox, noBrowser, relaunchNote, bottom] {
+        for view in [dockerBanner, header, siteList.view, searchResults.view, detailsRow, detailsBox, noBrowser, relaunchNote, bottom] {
             view.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -40).isActive = true
         }
         siteList.view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        searchResults.view.isHidden = true
+        vpnViews = [header, siteList.view, detailsRow]
         NSLayoutConstraint.activate([
             siteList.view.heightAnchor.constraint(greaterThanOrEqualToConstant: 140),
+            searchResults.view.heightAnchor.constraint(greaterThanOrEqualToConstant: 140),
             detailsScroll.heightAnchor.constraint(equalToConstant: 130),
             detailsScroll.widthAnchor.constraint(equalTo: detailsBox.widthAnchor),
             launch.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
@@ -420,11 +447,14 @@ let windowShownKey = "WindowShown"
             emptyState.centerYAnchor.constraint(equalTo: root.centerYAnchor),
         ])
         window.contentView = root
+        // Otherwise the search field could have the cursor when the window opens.
+        window.initialFirstResponder = vpnList.keyView
     }
 
     @objc private func toggleDetails() {
-        detailsBox.isHidden.toggle()
-        setDetailsTitle(detailsBox.isHidden ? "Show Details" : "Hide Details")
+        detailsShown.toggle()
+        detailsBox.isHidden = !detailsShown
+        setDetailsTitle(detailsShown ? "Hide Details" : "Show Details")
     }
 
     private func setDetailsTitle(_ title: String) {
@@ -561,6 +591,9 @@ let windowShownKey = "WindowShown"
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        let find = edit.addItem(withTitle: "Find Site", action: #selector(findSite), keyEquivalent: "f")
+        find.target = self
         let editItem = NSMenuItem()
         editItem.submenu = edit
         menu.addItem(editItem)
@@ -746,18 +779,96 @@ let windowShownKey = "WindowShown"
         updateBrowserTexts()
     }
 
-    /// Shows a VPN's state, sites and Details in the window.
+    // MARK: Search
+
+    /// Edit → Find Site (⌘F).
+    @objc private func findSite() {
+        guard !main.isHidden else { return }
+        showWindow()
+        searchItem.beginSearchInteraction()
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, searchItem.itemIdentifier] }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, searchItem.itemIdentifier] }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        identifier == searchItem.itemIdentifier ? searchItem : nil
+    }
+
+    @objc private func searchChanged() { updateSearch() }
+
+    func controlTextDidChange(_ notification: Notification) {
+        if notification.object as? NSSearchField === searchField { updateSearch() }
+    }
+
+    /// In the search field: Escape ends the search, Return opens the only result, and Return or ↓ goes to the list of several.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard control === searchField else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.cancelOperation(_:)):
+            leaveSearch()
+            return true
+        case #selector(NSResponder.insertNewline(_:)):
+            if searching, !searchResults.openOnlyResult() { searchResults.focus() }
+            return true
+        case #selector(NSResponder.moveDown(_:)):
+            guard searching else { return false }
+            searchResults.focus()
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Shows what the field's text finds in place of the selected VPN, or that VPN again once the field is empty.
+    private func updateSearch() {
+        let found = SiteSearch(searchField.stringValue, in: Settings.all())
+        if let found {
+            searchResults.show(found.answer, found.groups.map { group in
+                (group.vpn, siteRows(run(group.vpn), overlapFirst: true).filter { group.domains.contains($0.domain) })
+            })
+        } else {
+            searchResults.show("", [])
+        }
+        guard searching != (found != nil) else { return }
+        searching = found != nil
+        vpnViews.forEach { $0.isHidden = searching }
+        detailsBox.isHidden = searching || !detailsShown
+        searchResults.view.isHidden = !searching
+        showTunnelStates()
+    }
+
+    private func endSearch() {
+        searchField.stringValue = ""
+        updateSearch()
+    }
+
+    /// Escape: back to the selected VPN, with the keyboard in its list.
+    private func leaveSearch() {
+        endSearch()
+        siteList.focus()
+    }
+
+    private func openFound(_ name: String, _ domain: String) {
+        vpnSelected(name)
+        siteList.select(domain)
+    }
+
+    /// Shows a VPN's state, sites and Details in the window. Ends a search, which hides them.
     private func selectProfile(_ name: String?) {
         selectedName = name
         if let name { ProfileStore.selected = name }
         siteList.editable = name != nil && !busy
+        endSearch()
         showTunnelStates()
         updateCheckButton()
     }
 
     private func vpnSelected(_ name: String) {
-        guard name != selectedName, ProfileStore.names().contains(name) else { return }
-        launchAfterCheck = nil
+        guard name != selectedName || searching, ProfileStore.names().contains(name) else { return }
+        if name != selectedName { launchAfterCheck = nil }
         selectProfile(name)
     }
 
@@ -888,10 +999,13 @@ let windowShownKey = "WindowShown"
         let names = ProfileStore.names()
         main.isHidden = names.isEmpty
         emptyState.isHidden = !names.isEmpty
+        searchItem.isHidden = names.isEmpty
         vpnList.reload(names.map { name in
             let (health, text) = self.health(run(name))
             return (name, health.color, text)
-        }, selected: selectedName)
+        // While searching no VPN is selected, so a click on any of them ends the search and shows it.
+        }, selected: searching ? nil : selectedName)
+        if searching { updateSearch() }
         guard let run = selectedRun else { return }
         nameLabel.stringValue = run.name
         stateLabel.stringValue = headline(run)
@@ -927,8 +1041,9 @@ let windowShownKey = "WindowShown"
         }
     }
 
-    /// One row per site, with its result on the server in use.
-    private func siteRows(_ run: ProfileRun) -> [SiteRow] {
+    /// One row per site, with its result on the server in use. With `overlapFirst`, a site that other VPNs list says so
+    /// even when it fails, because a search is about which VPN takes the site.
+    private func siteRows(_ run: ProfileRun, overlapFirst: Bool = false) -> [SiteRow] {
         let domains = run.settings.domains
         let pool = Pool.load(run.name)
         let server = pool.servers.first { $0.address == pool.current }
@@ -948,7 +1063,14 @@ let windowShownKey = "WindowShown"
                 state = .unchecked
             }
             var row = SiteRow(domain: domain, state: state)
-            if state == .fails {
+            let overlap = shared.first { $0.domain == domain }
+            if let overlap, overlapFirst || (state != .fails && state != .unclear) {
+                let others = overlap.profiles.filter { $0 != run.name }.map { "“\($0)”" }.joined(separator: ", ")
+                row.note = overlap.profiles[0] == run.name
+                    ? "Also in \(others). It goes through this VPN, which comes first."
+                    : "Also in \(others), which comes first, so it goes through “\(overlap.profiles[0])”."
+                row.noteIsWarning = true
+            } else if state == .fails {
                 if run.downDirect.contains(domain) {
                     row.note = "Doesn’t open over your normal connection either. The site may be down."
                 } else if run.failsOnEveryServer.contains(domain), run.serversTried > 1 {
@@ -958,12 +1080,6 @@ let windowShownKey = "WindowShown"
                 }
             } else if state == .unclear {
                 row.note = "Answers with \(result?.refused ?? 0). Try it in the browser."
-            } else if let overlap = shared.first(where: { $0.domain == domain }) {
-                let others = overlap.profiles.filter { $0 != run.name }.map { "“\($0)”" }.joined(separator: ", ")
-                row.note = overlap.profiles[0] == run.name
-                    ? "Also in \(others). It goes through this VPN, which comes first."
-                    : "Also in \(others), which comes first, so it goes through “\(overlap.profiles[0])”."
-                row.noteIsWarning = true
             } else if state == .zone {
                 row.note = "Not checked: every \(domain.dropFirst()) site"
             }

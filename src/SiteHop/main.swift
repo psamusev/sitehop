@@ -144,6 +144,20 @@ case "--site-host":
         print(try siteHost(arguments[1]))
     } catch { fail(error) }
 
+case "--which":
+    // --which <host or link>: which profile the browser sends it through, and the profiles that list the same domain.
+    do {
+        guard arguments.count == 2 else { throw SetupError("Usage: --which <host or link>") }
+        let host = try siteHost(arguments[1])
+        guard !isZone(host) else { throw SetupError("\(host) is a whole zone. Give a host in it, such as example\(host.dropFirst()).") }
+        let profiles = Settings.active()
+        print(describeRoute(host, in: profiles))
+        if let route = matchingRoute(host, in: routes(profiles)),
+           let overlap = overlaps(profiles).first(where: { $0.domain == route.domain }) {
+            print("\(route.domain) is also in \(overlap.profiles.dropFirst().joined(separator: ", ")); \(overlap.profiles[0]) comes first")
+        }
+    } catch { fail(error) }
+
 case "--delete-profile":
     // --delete-profile <name>: remove the profile's tunnel (if the engine runs) and its folder. Never starts the engine.
     do {

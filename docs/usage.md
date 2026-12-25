@@ -51,6 +51,12 @@ To send every site of a zone through a VPN, type it with `*.` or `.` in front, s
 
 A zone sends far more through the VPN than a few sites do. All its sites share that VPN's speed and data allowance, and parts of other pages that come from the zone, such as scripts or videos, go through it too. If you need only a few sites, list them instead.
 
+## Find a site
+
+Type in **Search all sites** at the top right, or press **⌘F**, to search the sites of every VPN at once. The matching sites show under their VPN, with their status. Click one to go to it in its VPN; with a single match, **Return** does the same. **Escape** ends the search.
+
+Type a whole address or paste a link to see where your browser sends it: "www.example.com goes through “Germany”, because of example.com." or "Not routed: www.example.com uses your normal connection." The list then also shows the sites and [zones](#whole-zones) that cover that address. A browser opened before you last changed your sites keeps its old rules until you relaunch it.
+
 ## Checks and servers
 
 The line under the VPN's name says how it is doing: "Connected through Frankfurt, DE." names the place its traffic leaves from, "2 sites don't open." means something to look at, and "Couldn't connect." comes with **Try Again**.
