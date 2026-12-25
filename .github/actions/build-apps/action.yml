@@ -1,0 +1,56 @@
+name: Build the apps
+description: Builds, zips and checks both apps, uploads the zips as SiteHop, and leaves the Apple silicon app in bin/
+
+# Used by tests.yml and release.yml, after checkout and setup-node, on a Mac with Apple silicon.
+inputs:
+  version:
+    description: "The version to put into the apps, X.Y.Z, for a release. Empty keeps the one in Info.plist."
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Show the tools
+      shell: bash
+      run: xcode-select -p && swift --version
+
+    - name: Set the version to release
+      if: inputs.version != ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: node .github/scripts/release.mjs set-version src/Info.plist "$VERSION"
+
+    # Checks the app as it comes out of the zip. The Apple silicon app is last, so it stays in bin/ for the tests.
+    - name: Build, zip and check both apps
+      shell: bash
+      run: |
+        version=$(node .github/scripts/release.mjs plist-version src/Info.plist)
+        mkdir zip
+        for app in intel:x86_64 apple-silicon:arm64; do
+          kind=${app%:*} arch=${app#*:}
+          zip="zip/SiteHop-$version-$kind.zip"
+          ARCH=$arch ./build.sh
+          # ditto, not zip, keeps the signature and extended attributes.
+          ditto -c -k --keepParent bin/SiteHop.app "$zip"
+          rm -rf bin/SiteHop.app
+          ditto -x -k "$zip" bin
+
+          codesign --verify --strict bin/SiteHop.app
+          executable=bin/SiteHop.app/Contents/MacOS/SiteHop
+          vtool -show-build "$executable"
+          built=$(lipo -archs "$executable")
+          oldest=$(vtool -show-build "$executable" | awk '$1 == "minos" { print $2 }')
+          if [[ "$built" != "$arch" ]]; then echo "::error::The $kind app is for $built, not $arch."; exit 1; fi
+          if [[ "$oldest" != 15.0 ]]; then echo "::error::The $kind app runs from macOS $oldest, not 15.0."; exit 1; fi
+        done
+
+    # A release publishes these zips. 30 days is as long as GitHub lets a run's failed jobs be run again.
+    - uses: actions/upload-artifact@v7
+      with:
+        name: SiteHop
+        path: zip/*.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: ${{ inputs.version != '' && 30 || 7 }}
+        overwrite: true # a job that runs again replaces its own zips
