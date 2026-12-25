@@ -59,7 +59,7 @@ jobs:
       - name: Test
         run: npm run test:unit
 
-  oldest:
+  macos-15:
     name: ${{ matrix.name }}
     needs: app
     strategy:

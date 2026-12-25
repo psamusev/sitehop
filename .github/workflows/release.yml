@@ -3,7 +3,7 @@ name: Release
 # The Release button: Actions → Release → Run workflow, on main.
 #   prepare  works out the version and checks the tag and the changelog
 #   app      builds each app once, with that version, and tests it; unit runs the unit tests
-#   oldest   tests the same apps on macOS 15
+#   macos-15 tests the same apps on macOS 15
 #   tag      commits "Release X.Y.Z" to main (the version and the CHANGELOG entries under it) and tags it
 #   publish  puts the zips that were tested into the GitHub release; nothing is built again
 # If it fails before the push, nothing changed: fix the cause and run it again, or use "Re-run failed jobs" if a runner
@@ -125,7 +125,7 @@ jobs:
       - name: Test
         run: npm run test:unit
 
-  oldest:
+  macos-15:
     name: ${{ matrix.name }}
     needs: app
     strategy:
@@ -158,7 +158,7 @@ jobs:
 
   tag:
     name: Commit and tag
-    needs: [prepare, app, unit, oldest]
+    needs: [prepare, app, unit, macos-15]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
