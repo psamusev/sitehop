@@ -3,7 +3,7 @@ import Foundation
 /// How long each try of a domain check waits for a site to answer. Each try waits longer than the one before, as
 /// Gluetun's own health checks do: a tunnel's first lookups are often slow, and a site that answers is fast either way.
 let domainCheckAttempts: [TimeInterval] = [10, 20]
-/// The same while testing servers, which tests one server after another: about 5 seconds, as tools that pick the
+/// The same while testing servers, of which there can be many: about 5 seconds, as tools that pick the
 /// fastest proxy use, and one longer try, so a site that never answers costs about 15 seconds per server.
 let serverTestAttempts: [TimeInterval] = [5, 10]
 

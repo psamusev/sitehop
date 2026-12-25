@@ -14,6 +14,7 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- **Servers are tested 2 at a time**, by **Test All Servers** and by server switches, so a long list takes about half as long. **Servers to test at once** in Settings → Advanced sets 1 to 5. Each uses one more connection to your VPN provider; if your plan allows fewer, SiteHop tests fewer at once instead of blaming the servers.
 - A site that isn't checked yet shows a dashed circle instead of a dash, so it isn't taken for a remove button.
 - **Your VPN stays in use while SiteHop tests other servers**, for a server switch as well as **Test All Servers**. Each server is tested in a temporary container of its own, and the VPN moves at most once, at the end. After **Test All Servers** it keeps its server if that one passed. A test uses one more connection to your VPN provider; if your plan doesn’t allow it, SiteHop notices and pauses the VPN during tests instead of blaming the servers.
 - Listed sites now open over your normal connection while their VPN or SiteHop is off, instead of not loading, and go through the VPN again within about 10 seconds of it coming back. To keep them from loading, as before, turn on the new setting.
@@ -23,6 +24,7 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 - The browser keeps SiteHop's rules after SiteHop quits, crashes or is force-quit. It now gets the rules themselves when it starts, instead of loading them from SiteHop, and no longer loses them after a network change.
 - Adding a site no longer checks the sites that already have results again, also when the new site makes SiteHop switch servers. A server that has just passed a switch or **Test All Servers** isn't checked a second time.
 - A site whose home page answers 404, as file and API hosts often do, no longer counts as failing. One that answers with an error such as 403 on every server tried shows **?** instead of ✗, and no longer keeps servers from passing or makes SiteHop switch again.
+- Server results are no longer lost when the app and a command-line tool store them at the same moment.
 
 ## [1.0.0] - 2026-12-11
 

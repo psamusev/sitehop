@@ -1,5 +1,15 @@
 import Foundation
 
+let serversAtOnceKey = "ServersTestedAtOnce"
+let serversAtOnceChoices = 1...5
+
+/// How many servers a test may start at once, chosen in Settings → Advanced. Each takes one more VPN connection, so the
+/// default is low; a plan that allows fewer gets fewer (`TestsAtOnce`).
+var serversTestedAtOnce: Int {
+    let stored = UserDefaults.standard.integer(forKey: serversAtOnceKey)
+    return serversAtOnceChoices.contains(stored) ? stored : 2
+}
+
 /// Tests of servers. Each runs in a temporary container of its own, next to the profile's tunnel, which stays as it is
 /// unless the VPN plan allows only one connection.
 
@@ -98,7 +108,7 @@ func freeLoopbackPort() throws -> Int {
 }
 
 /// How one server test ended, before anything is recorded.
-private struct TestOutcome {
+private struct TestOutcome: Sendable {
     /// What the sites answered; nil when the tunnel didn't start.
     var report: DomainReport?
     var failure: String?
@@ -106,6 +116,52 @@ private struct TestOutcome {
     var connection: TestConnection?
     /// The profile's own tunnel stopped answering while this test was connected.
     var silencedTunnel = false
+    /// Among several tests at once: this one connected, but its tunnel no longer reached the internet at the end.
+    var silent = false
+    /// Among several tests at once: how many were seen working together, this one included.
+    var together = 1
+}
+
+/// The tests that run at once, next to the profile's tunnel. Tells whether they disturb each other or the tunnel.
+private final class TestCrowd: @unchecked Sendable {
+    /// The profile's own tunnel, if it worked when the tests started.
+    let tunnelPort: Int?
+    /// How many tests at once are known to work.
+    private let known: Int
+    private let lock = NSLock()
+    private var ports: Set<Int> = []
+    private var finished: [(test: Int, outcome: TestOutcome)] = []
+    private let ready = DispatchSemaphore(value: 0)
+
+    init(tunnelPort: Int?, known: Int) {
+        self.tunnelPort = tunnelPort
+        self.known = known
+    }
+
+    func connected(_ port: Int) { lock.withLock { _ = ports.insert(port) } }
+    func disconnected(_ port: Int) { lock.withLock { _ = ports.remove(port) } }
+
+    func finish(_ test: Int, _ outcome: TestOutcome) {
+        lock.withLock { finished.append((test, outcome)) }
+        ready.signal()
+    }
+
+    /// Waits for the next test to end.
+    func next() -> (test: Int, outcome: TestOutcome) {
+        ready.wait()
+        return lock.withLock { finished.removeFirst() }
+    }
+
+    /// Looks at the connections while the test on `port` still holds its own. Blocking.
+    func judge(_ outcome: inout TestOutcome, port: Int, allLoaded: Bool) {
+        // A test whose every site has just loaded worked, whatever this one address answers.
+        let answers = allLoaded || tunnelAnswers(port: port)
+        outcome.silent = !answers
+        outcome.silencedTunnel = tunnelPort.map { !tunnelAnswers(port: $0) } == true
+        let connected = lock.withLock { ports }
+        guard answers, !outcome.silencedTunnel, connected.count > known else { return }
+        if connected.allSatisfy({ tunnelAnswers(port: $0) }) { outcome.together = connected.count }
+    }
 }
 
 /// Starts a test container on one server and returns the port of its proxy.
@@ -137,8 +193,10 @@ private func startTestTunnel(_ slot: TestSlot, address: String, cancelled: @esca
 }
 
 /// Checks the domains through one server, in a temporary container. Records nothing. Blocking.
-/// With `watchedPort`, it also sees whether the tunnel on that port still answers while the test is connected.
-private func tryServer(profile: String, address: String, domains: [String], watchedPort: Int?, cancelled: @escaping () -> Bool,
+/// With `watchedPort`, it also sees whether the tunnel on that port still answers while the test is connected; with
+/// `crowd`, whether the tests that run at once get along.
+private func tryServer(profile: String, address: String, domains: [String], watchedPort: Int? = nil, crowd: TestCrowd? = nil,
+                       cancelled: @escaping () -> Bool,
                        downloadProgress: ((String) -> Void)?) -> TestOutcome {
     var loginRefused = false
     do {
@@ -150,7 +208,15 @@ private func tryServer(profile: String, address: String, domains: [String], watc
         }
         let port = try startTestTunnel(slot, address: address, cancelled: cancelled, progress: downloadProgress,
                                        loginRefused: &loginRefused)
+        crowd?.connected(port)
+        // Before the container goes, so no other test takes its end for a lost connection.
+        defer { crowd?.disconnected(port) }
         let report = checkDomainsBlocking(domains, port: port, cancelled: cancelled)
+        if let crowd {
+            var outcome = TestOutcome(report: report, connection: .connected)
+            if let report, !cancelled() { crowd.judge(&outcome, port: port, allLoaded: !domains.isEmpty && report.failed.isEmpty) }
+            return outcome
+        }
         let silenced = !cancelled() && watchedPort.map { !tunnelAnswers(port: $0) } == true
         return TestOutcome(report: report, connection: .connected, silencedTunnel: silenced)
     } catch {
@@ -223,7 +289,11 @@ enum TestPause {
     }
 }
 
-/// Tests servers in order and returns the first that loads every domain. Blocking.
+/// Tests servers in order, up to `atOnce` together, and returns the first that loads every domain. Blocking.
+///
+/// Servers are tested one at a time until one has connected, which shows that the plan allows a connection next to the
+/// tunnel. A server that fails among others, in a way that a further connection limit may have caused, is tested again on
+/// its own before it is blamed; if it then connects, fewer are tested at once (`TestsAtOnce`).
 ///
 /// The profile's own tunnel stays in use, unless its plan turns out to allow one connection (`ConnectionLimitWatch`). Then
 /// it is stopped for the rest of the tests, and the caller starts it again; `pausing` hears of that, and gets nil once the
@@ -233,8 +303,8 @@ enum TestPause {
 /// `cancelled` lets the caller abandon the run, also in the middle of a test, which then records nothing. `progress` sees
 /// each server before and after its test; a server that is tested again, or whose failure was unclear, comes later.
 func runServerTests(profile: String, addresses: [String], domains: [String], stopAtFirstPass: Bool,
-                    reusing: ReusedResults = .none,
-                    cancelled: @escaping () -> Bool = { false }, downloadProgress: ((String) -> Void)? = nil,
+                    reusing: ReusedResults = .none, atOnce wanted: Int = serversTestedAtOnce,
+                    cancelled: @escaping @Sendable () -> Bool = { false }, downloadProgress: (@Sendable (String) -> Void)? = nil,
                     pausing: (TestPause?) -> Void = { _ in },
                     progress: (_ index: Int, _ address: String, _ result: PoolServer?) -> Void) -> PoolServer? {
     typealias Test = (index: Int, address: String, sites: [String])
@@ -247,6 +317,8 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
     var unclear: [(test: Test, outcome: TestOutcome)] = []
     var passed: PoolServer?
     var done: Bool { cancelled() || stopAtFirstPass && passed != nil }
+    var crowdLimits = start.testsAtOnce ?? TestsAtOnce()
+    var waiting = Array(addresses.enumerated())[...]
 
     func report(_ test: Test, _ result: PoolServer?) {
         progress(test.index, test.address, result)
@@ -255,8 +327,9 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
     func record(_ test: Test, _ outcome: TestOutcome) {
         report(test, recordTest(profile: profile, address: test.address, domains: test.sites, outcome))
     }
-    func remember(works: Bool) {
-        try? Pool.update(profile) { $0.extraConnection = ExtraConnection(works: works) }
+    func rememberCrowdLimits() {
+        let limits = crowdLimits
+        try? Pool.update(profile) { $0.testsAtOnce = limits }
     }
     func run(_ test: Test, watchedPort: Int? = nil) -> TestOutcome {
         tryServer(profile: profile, address: test.address, domains: test.sites, watchedPort: watchedPort, cancelled: cancelled,
@@ -279,7 +352,11 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
     /// Pauses the tunnel from now on, and tests again what the limit has spoiled.
     func limit() {
         limited = true
-        remember(works: false)
+        crowdLimits = TestsAtOnce()
+        try? Pool.update(profile) {
+            $0.extraConnection = ExtraConnection(works: false)
+            $0.testsAtOnce = nil
+        }
         for (test, _) in unclear {
             if done { break }
             progress(test.index, test.address, nil)
@@ -290,65 +367,145 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
         unclear = []
     }
 
-    for (index, address) in addresses.enumerated() {
-        if done { break }
-        let stored = reusing == .none ? nil : Pool.load(profile).servers.first { $0.address == address }
-        let test: Test = (index, address, sitesToTest(domains, on: stored, reusing: reusing))
-        progress(index, address, nil)
-        if let stored, !needsServerTest(domains, on: stored, reusing: reusing) { report(test, stored); continue }
+    /// The next server that needs a test; reports those whose stored result does on the way.
+    func next() -> Test? {
+        while !done, let (index, address) = waiting.popFirst() {
+            let stored = reusing == .none ? nil : Pool.load(profile).servers.first { $0.address == address }
+            let test: Test = (index, address, sitesToTest(domains, on: stored, reusing: reusing))
+            guard let stored, !needsServerTest(domains, on: stored, reusing: reusing) else { return test }
+            progress(index, address, nil)
+            report(test, stored)
+        }
+        return nil
+    }
+    /// Some providers drop the older connection for a test. Then the tunnel comes back once the test is gone; one that
+    /// stays silent has a problem of its own.
+    func tunnelComesBack() -> Bool {
+        let deadline = Date().addingTimeInterval(60)
+        while !cancelled(), Date() < deadline {
+            Thread.sleep(forTimeInterval: 1)
+            if tunnelAnswers(port: port) { return true }
+        }
+        return false
+    }
+
+    /// Tests one server with no other test next to it. Returns whether it connected.
+    func testAlone(_ test: Test, last: Bool) -> Bool {
+        progress(test.index, test.address, nil)
         if limited, pause != nil || tunnelRuns(profile) {
             let outcome = runAlone(test, .oneConnection)
             if !cancelled() { record(test, outcome) }
-            continue
+            return outcome.connection == .connected
         }
 
         // Once a test has connected next to the tunnel, the tunnel needs no more watching.
         let answered = !watch.extraConnectionWorks && tunnelRuns(profile) && tunnelAnswers(port: port)
         let outcome = run(test, watchedPort: answered ? port : nil)
-        if cancelled() { break }
-        guard let connection = outcome.connection else { record(test, outcome); continue }
+        if cancelled() { return false }
+        guard let connection = outcome.connection else { record(test, outcome); return false }
         if connection == .connected {
             if outcome.silencedTunnel {
-                // Some providers drop the older connection instead. Then it comes back once the test is gone; a tunnel
-                // that stays silent has a problem of its own.
-                let deadline = Date().addingTimeInterval(60)
-                var back = false
-                while !back, !cancelled(), Date() < deadline {
-                    Thread.sleep(forTimeInterval: 1)
-                    back = tunnelAnswers(port: port)
-                }
-                if cancelled() { break }
+                let back = tunnelComesBack()
+                if cancelled() { return false }
                 if back { unclear.append((test, outcome)); limit() } else { record(test, outcome) }
-                continue
+                return true
             }
             if answered {
                 _ = watch.suspects(.connected, last: false)
-                remember(works: true)
+                try? Pool.update(profile) { $0.extraConnection = ExtraConnection(works: true) }
                 recordUnclear()
             }
             record(test, outcome)
-            continue
+            return true
         }
         // Without a tunnel next to it, the failure is the server's own.
-        guard !watch.extraConnectionWorks || connection == .loginRefused, tunnelRuns(profile) else { record(test, outcome); continue }
+        guard !watch.extraConnectionWorks || connection == .loginRefused, tunnelRuns(profile) else { record(test, outcome); return false }
         unclear.append((test, outcome))
-        guard watch.suspects(connection, last: index == addresses.count - 1) else {
+        guard watch.suspects(connection, last: last) else {
             if watch.extraConnectionWorks { recordUnclear() }
-            continue
+            return false
         }
         let again = connection == .loginRefused ? unclear.count - 1 : 0
         let retried = unclear[again].test
         progress(retried.index, retried.address, nil)
         let alone = runAlone(retried, .checking)
-        if cancelled() { break }
+        if cancelled() { return false }
         unclear.remove(at: again)
         record(retried, alone)
-        if alone.connection == .connected { limit(); continue }
+        if alone.connection == .connected { limit(); return true }
         watch.pauseDidNotHelp()
         if watch.extraConnectionWorks { recordUnclear() }
         if (try? startGluetun(profile: profile, address: start.current, progress: downloadProgress)) != nil {
             pause = nil
             pausing(nil)
+        }
+        return false
+    }
+
+    /// Tests servers at once, starting the next as soon as one ends, and returns whether any connected. When a
+    /// result may be the plan's fault, no more are started, and the servers in question are tested again on their own.
+    func testTogether(_ first: [Test], width: Int) -> Bool {
+        let crowd = TestCrowd(tunnelPort: tunnelRuns(profile) && tunnelAnswers(port: port) ? port : nil, known: crowdLimits.works)
+        // The tests run on other threads; everything else, such as storing results, stays on this one.
+        let enough = TestCancellation()
+        var tests: [Test] = []
+        var running = 0, most = 0
+        var suspects: [Test] = []
+        var silenced = false, connected = false
+        func start(_ test: Test) {
+            let number = tests.count
+            tests.append(test)
+            running += 1
+            most = max(most, running)
+            progress(test.index, test.address, nil)
+            DispatchQueue.global(qos: .userInitiated).async {
+                crowd.finish(number, tryServer(profile: profile, address: test.address, domains: test.sites, crowd: crowd,
+                                               cancelled: { cancelled() || enough.isCancelled }, downloadProgress: downloadProgress))
+            }
+        }
+        func startMore() {
+            while running < width, suspects.isEmpty, !silenced, let test = next() { start(test) }
+            // Once a server has passed a switch's test, the others are stopped.
+            if done { enough.cancel() }
+        }
+        first.forEach(start)
+        startMore()
+        while running > 0 {
+            let (number, outcome) = crowd.next()
+            running -= 1
+            if cancelled() { continue }
+            let test = tests[number]
+            // Of the tests stopped because another server passed, one that had just finished still counts.
+            if done, outcome.report == nil { continue }
+            if outcome.together > crowdLimits.works { crowdLimits.connected(outcome.together); rememberCrowdLimits() }
+            if outcome.silencedTunnel { silenced = true }
+            if outcome.connection == .connected, !outcome.silent { connected = true }
+            if let connection = outcome.connection, crowdLimits.needsTestAlone(connection, silent: outcome.silent, count: most) {
+                suspects.append(test)
+            } else {
+                record(test, outcome)
+            }
+            startMore()
+        }
+        var tooMany = silenced && !done && tunnelComesBack()
+        for test in suspects where !done {
+            guard testAlone(test, last: waiting.isEmpty) else { continue }
+            connected = true
+            if !limited { tooMany = true }
+        }
+        if tooMany, !limited, !cancelled() { crowdLimits.failed(at: most); rememberCrowdLimits() }
+        return connected
+    }
+
+    // Whether the plan lets the last test connect; without that, more at once would only fail together.
+    var connects = watch.extraConnectionWorks
+    while let test = next() {
+        let width = crowdLimits.allowed(wanted)
+        if width > 1, connects, !limited, pause == nil, let second = next() {
+            // Failures among a number that has worked are the servers' own, so they are no reason to slow down.
+            connects = testTogether([test, second], width: width) || crowdLimits.works > 1
+        } else if !done {
+            connects = testAlone(test, last: waiting.isEmpty)
         }
     }
     if !done { recordUnclear() }

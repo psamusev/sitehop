@@ -179,3 +179,38 @@ struct ConnectionLimitWatch {
         failuresNeeded *= 2
     }
 }
+
+/// How many servers a VPN's plan lets SiteHop test at once, as far as tests have shown.
+struct TestsAtOnce: Codable, Equatable {
+    /// The most tests that were connected together, all of them working.
+    private(set) var works = 1
+    /// Set when more than this failed together although a server connects on its own.
+    private(set) var limit: Int?
+    private(set) var limitAt: Date?
+
+    /// How many to run when the user wants `wanted`. A limit is forgotten after `connectionLimitLifetime`.
+    func allowed(_ wanted: Int, now: Date = Date()) -> Int {
+        guard let limit, let limitAt, now.timeIntervalSince(limitAt) < connectionLimitLifetime else { return max(1, wanted) }
+        return max(1, min(wanted, limit))
+    }
+
+    mutating func connected(_ count: Int) { works = max(works, count) }
+
+    /// A server failed among `count` tests at once, but connects on its own.
+    mutating func failed(at count: Int, now: Date = Date()) {
+        guard count > 1 else { return }
+        limit = count - 1
+        limitAt = now
+        works = min(works, count - 1)
+    }
+
+    /// Whether a result from `count` tests at once may be the plan's fault, so the server is tested again on its own
+    /// before it is blamed. `silent` says that the test connected but no longer reached the internet at its end.
+    func needsTestAlone(_ connection: TestConnection, silent: Bool, count: Int) -> Bool {
+        switch connection {
+        case .loginRefused: return true
+        case .failed: return count > works
+        case .connected: return silent
+        }
+    }
+}

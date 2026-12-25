@@ -179,6 +179,8 @@ struct ServerPool: Codable {
     var current: String?
     /// Nil until a server test has shown it.
     var extraConnection: ExtraConnection?
+    /// Nil until servers have been tested at once.
+    var testsAtOnce: TestsAtOnce?
 
     /// Whether the VPN has to be paused while servers are tested.
     func testsNeedPause(now: Date = Date()) -> Bool {
@@ -224,13 +226,14 @@ struct ServerPool: Codable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case version, servers, current, extraConnection }
+    private enum CodingKeys: String, CodingKey { case version, servers, current, extraConnection, testsAtOnce }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         servers = try container.decodeIfPresent([PoolServer].self, forKey: .servers) ?? []
         current = try container.decodeIfPresent(String.self, forKey: .current)
         extraConnection = try container.decodeIfPresent(ExtraConnection.self, forKey: .extraConnection)
+        testsAtOnce = try container.decodeIfPresent(TestsAtOnce.self, forKey: .testsAtOnce)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -239,6 +242,7 @@ struct ServerPool: Codable {
         try container.encode(servers, forKey: .servers)
         try container.encodeIfPresent(current, forKey: .current)
         try container.encodeIfPresent(extraConnection, forKey: .extraConnection)
+        try container.encodeIfPresent(testsAtOnce, forKey: .testsAtOnce)
     }
 }
 
@@ -277,17 +281,40 @@ enum Pool {
         try Storage.write(data, to: url(profile), profile: profile)
     }
 
-    /// Held across the read and the write of `update`, so the window's threads don't overwrite each other's changes.
-    /// Other SiteHop processes (the command line) aren't covered.
-    private static let updateLock = NSRecursiveLock()
+    private static let updateLock = NSLock()
+
+    /// Held across a read and the write that follows, so neither the app's threads nor another SiteHop process (the
+    /// command line) overwrites the other's changes. Not recursive: `body` must not call `update`.
+    private static func locked<T>(_ profile: String, _ body: () throws -> T) rethrows -> T {
+        try updateLock.withLock {
+            let file = ProfileStore.directory(for: profile).appendingPathComponent(".servers.lock")
+            let descriptor = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+            if descriptor >= 0 { flock(descriptor, LOCK_EX) }
+            // Closing it releases the flock.
+            defer { if descriptor >= 0 { close(descriptor) } }
+            return try body()
+        }
+    }
 
     static func update(_ profile: String, _ change: (inout ServerPool) -> Void) throws {
-        updateLock.lock()
-        defer { updateLock.unlock() }
-        var pool = load(profile)
-        change(&pool)
-        pool.settleUnclearSites()
-        try save(pool, profile)
+        try locked(profile) {
+            var pool = load(profile)
+            change(&pool)
+            pool.settleUnclearSites()
+            try save(pool, profile)
+        }
+    }
+
+    /// Makes `address` the server in use, or the one `choose` picks when it is nil or gone. Nil when no server is ticked.
+    static func use(_ address: String?, _ profile: String) throws -> PoolServer? {
+        let domains = Settings.load(profile).domains
+        return try locked(profile) {
+            var pool = load(profile)
+            guard let server = pool.servers.first(where: { $0.address == address }) ?? choose(pool, domains: domains) else { return nil }
+            pool.current = server.address
+            try save(pool, profile)
+            return server
+        }
     }
 
     /// Drops every server's results for domains that are no longer in the profile's list, so removing a domain needs no check.
@@ -300,8 +327,12 @@ enum Pool {
 
     /// Forgets how many connections the plan allows, because the profile or its login changed.
     static func forgetExtraConnection(_ profile: String) {
-        guard load(profile).extraConnection != nil else { return }
-        try? update(profile) { $0.extraConnection = nil }
+        let pool = load(profile)
+        guard pool.extraConnection != nil || pool.testsAtOnce != nil else { return }
+        try? update(profile) {
+            $0.extraConnection = nil
+            $0.testsAtOnce = nil
+        }
     }
 
     /// The domains with no result on the server in use. All of them when no server has been tested.
@@ -346,9 +377,8 @@ enum Pool {
     static func refresh(_ profile: String, resolve: (String) throws -> [String] = resolveIPv4) throws -> ServerPool {
         let source = try String(contentsOf: ProfileStore.configDirectory(for: profile).appendingPathComponent(sourceConfigName),
                                 encoding: .utf8)
-        var pool = load(profile)
-        var resolvedHosts = Set<String>()
-        var seen = Set<String>()
+        // Looked up before the list is read, so results stored while DNS answers aren't lost.
+        var resolved: [(host: String, addresses: [String])] = []
         var firstError: Error?
         for host in remoteHosts(source) {
             let addresses: [String]
@@ -360,7 +390,16 @@ enum Pool {
                     continue
                 }
             }
-            resolvedHosts.insert(host)
+            resolved.append((host, addresses))
+        }
+        return try locked(profile) { try refreshLocked(profile, resolved, firstError) }
+    }
+
+    private static func refreshLocked(_ profile: String, _ resolved: [(host: String, addresses: [String])], _ firstError: Error?) throws -> ServerPool {
+        var pool = load(profile)
+        let resolvedHosts = Set(resolved.map(\.host))
+        var seen = Set<String>()
+        for (host, addresses) in resolved {
             for address in addresses {
                 seen.insert(host + " " + address)
                 if let index = pool.servers.firstIndex(where: { $0.host == host && $0.address == address }) {
@@ -453,14 +492,10 @@ func configFingerprint(_ config: String) -> String {
 func writeRuntimeConfig(profile: String, address: String? = nil) throws -> (fingerprint: String, server: PoolServer) {
     let folder = ProfileStore.configDirectory(for: profile)
     let source = try String(contentsOf: folder.appendingPathComponent(sourceConfigName), encoding: .utf8)
-    var pool = try Pool.refresh(profile)
-    let picked = address.flatMap { address in pool.servers.first { $0.address == address } }
-        ?? Pool.choose(pool, domains: Settings.load(profile).domains)
-    guard let server = picked else {
+    try Pool.refresh(profile)
+    guard let server = try Pool.use(address, profile) else {
         throw SetupError("No server is ticked for “\(profile)”. Tick at least one in Settings → Advanced.", .noServerTicked)
     }
-    pool.current = server.address
-    try Pool.save(pool, profile)
 
     let rendered = renderRuntimeConfig(source, server: server)
     let target = folder.appendingPathComponent(profileConfigName)

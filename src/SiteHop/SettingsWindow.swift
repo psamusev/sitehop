@@ -45,7 +45,7 @@ enum LoginItem {
     private unowned let launcher: Launcher
     private let tabs = NSTabViewController()
     private var window: NSWindow!
-    private static let size = NSSize(width: 620, height: 430)
+    private static let size = NSSize(width: 620, height: 490)
 
     // General
     private let openAtLogin = NSButton(checkboxWithTitle: "Open at Login", target: nil, action: nil)
@@ -302,7 +302,7 @@ enum LoginItem {
         let view = pane([intro, vpnRow, noVPN, serversHolder], fill: [intro, noVPN, serversHolder])
         NSLayoutConstraint.activate([
             vpnPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
-            serversHolder.heightAnchor.constraint(equalToConstant: 300),
+            serversHolder.heightAnchor.constraint(equalToConstant: 360),
         ])
         return view
     }
