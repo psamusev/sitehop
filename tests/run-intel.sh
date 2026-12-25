@@ -13,4 +13,4 @@ wrapper=$(mktemp -d "${TMPDIR:-/tmp}/sitehop-intel.XXXXXX")
 trap 'rm -rf "$wrapper"' EXIT
 printf '#!/bin/sh\nexec arch -x86_64 "%s" "$@"\n' "$app_exe" > "$wrapper/SiteHop"
 chmod +x "$wrapper/SiteHop"
-SITEHOP_BIN="$wrapper/SiteHop" node --test "$project"/tests/e2e/*.test.js
+SITEHOP_BIN="$wrapper/SiteHop" SITEHOP_APP="$project/bin/SiteHop.app" node --test "$project"/tests/e2e/*.test.js
