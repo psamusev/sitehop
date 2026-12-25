@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Helpers for .github/workflows/release.yml. Plain Node, no dependencies, so each step can be run by hand:
 //   release.mjs plist-version <Info.plist>                 print CFBundleShortVersionString
+//   release.mjs set-version <Info.plist> <version>         write the version and raise CFBundleVersion by one
 //   release.mjs next-version <current> [requested]         print the version to release, or fail
 //   release.mjs check-changelog <CHANGELOG.md>             fail unless [Unreleased] has entries
 //   release.mjs changelog <CHANGELOG.md> <version> <date>  move [Unreleased] under [<version>] - <date>
@@ -34,6 +35,17 @@ export function nextVersion(current, requested) {
   if (!SEMVER.test(version)) fail(`Version "${version}" is not X.Y.Z (digits only, no leading v, no suffix).`);
   if (!greater(version, current)) fail(`Version ${version} must be greater than the current version ${current}.`);
   return version;
+}
+
+// Replaces the two values and nothing else, so the same version gives the same file wherever it is set.
+export function withVersion(plist, version) {
+  const replace = (text, key, value) => {
+    const entry = new RegExp(`(<key>${key}</key>\\s*<string>)([^<]*)(</string>)`);
+    if (!entry.test(text)) fail(`No ${key} in Info.plist.`);
+    return text.replace(entry, (_, before, old, after) => before + value(old) + after);
+  };
+  const next = (build) => (/^\d+$/.test(build) ? Number(build) + 1 : fail(`CFBundleVersion "${build}" is not a whole number.`));
+  return replace(replace(plist, "CFBundleShortVersionString", () => version), "CFBundleVersion", next);
 }
 
 const isEntry = (line) => /^\s*[-*] \S/.test(line);
@@ -90,6 +102,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(m[1]);
       break;
     }
+    case "set-version": {
+      const [file, version] = args;
+      if (!SEMVER.test(version)) fail("Usage: set-version <Info.plist> <X.Y.Z>");
+      writeFileSync(file, withVersion(readFileSync(file, "utf8"), version));
+      break;
+    }
     case "next-version":
       console.log(nextVersion(args[0], args[1]));
       break;
@@ -103,6 +121,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       break;
     }
     default:
-      fail("Usage: release.mjs plist-version|next-version|check-changelog|changelog ...");
+      fail("Usage: release.mjs plist-version|set-version|next-version|check-changelog|changelog ...");
   }
 }

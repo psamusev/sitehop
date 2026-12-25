@@ -18,6 +18,7 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 - A site that isn't checked yet shows a dashed circle instead of a dash, so it isn't taken for a remove button.
 - **Your VPN stays in use while SiteHop tests other servers**, for a server switch as well as **Test All Servers**. Each server is tested in a temporary container of its own, and the VPN moves at most once, at the end. After **Test All Servers** it keeps its server if that one passed. A test uses one more connection to your VPN provider; if your plan doesn’t allow it, SiteHop notices and pauses the VPN during tests instead of blaming the servers.
 - Listed sites now open over your normal connection while their VPN or SiteHop is off, instead of not loading, and go through the VPN again within about 10 seconds of it coming back. To keep them from loading, as before, turn on the new setting.
+- On macOS 26 and later, SiteHop's windows and controls have the current macOS look. The downloads are now built with the macOS 27 SDK.
 
 ### Fixed
 

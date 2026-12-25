@@ -131,7 +131,24 @@ npm run test:unit      # unit tests
 
 ## Continuous integration
 
-[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main` on GitHub's `xcode-27` runner (macOS 27, Apple silicon), with the Command Line Tools instead of Xcode (`DEVELOPER_DIR`), so it builds and tests as on a Mac without Xcode. Three jobs run side by side: the Apple silicon app with the end-to-end tests, the Intel app with the same tests through Rosetta, and the unit tests. A newer push to the same branch or pull request cancels the run it replaces. The workflow has read-only access to the repository. The workflows use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
+[tests.yml](../.github/workflows/tests.yml) runs on every pull request and every push to `main`. Three jobs run side by side on GitHub's `xcode-27` runner (macOS 27, Apple silicon), with the Command Line Tools instead of Xcode (`DEVELOPER_DIR`), so they build and test as on a Mac without Xcode: the Apple silicon app with the end-to-end tests, the Intel app with the same tests through Rosetta, and the unit tests. A newer push to the same branch or pull request cancels the run it replaces.
+
+Each app is built once and zipped, by the action [build-app](../.github/actions/build-app/action.yml) that releases use too. Its signature, its processor and its oldest macOS (15.0) are checked, and the end-to-end tests run on the app from the zip. When both apps have passed, the same zips are tested under macOS 15: on `macos-15` for Apple silicon, and on `macos-15-intel`, an Intel Mac, for the Intel app. The end-to-end tests start the app but don't look at its window, so check changes to the window yourself.
+
+If GitHub has no free Mac for a job, it cancels the job after a while. **Re-run failed jobs** starts it again, with the app that was already built if it only waited for macOS 15.
+
+### Releases
+
+[release.yml](../.github/workflows/release.yml) is started by hand on `main`: **Actions → Release → Run workflow**, with the version, or empty for the next patch version.
+
+1. It checks that the version is new and that **Unreleased** in the changelog has entries.
+2. It builds both apps with the new version and tests them as for a pull request, on macOS 27 and 15, with the unit tests alongside.
+3. Only if everything passed, it commits the version and the changelog to `main` and tags the commit. It stops if `main` has moved since the start.
+4. It publishes the zips that were tested, with their checksums. Nothing is built again.
+
+If it fails before the third step, nothing has changed. If publishing fails, use **Re-run failed jobs** within 30 days, while GitHub keeps the zips.
+
+The workflows have read-only access to the repository, except for the release jobs that push the commit and publish. They use only actions GitHub maintains, by major version tag; pin any other action to a full commit SHA.
 
 ## VS Code
 

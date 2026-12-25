@@ -1,9 +1,14 @@
 name: Release
 
-# The Release button: Actions → Release → Run workflow, on main. It sets the version, moves the CHANGELOG entries
-# under it, builds and tests, commits "Release X.Y.Z" to main, tags it, and publishes the GitHub release.
-# If it fails before the push, nothing changed: fix the cause and run it again. If the Publish job fails after the
-# push, use "Re-run failed jobs" and keep the tag; running Release again would fail, since Unreleased is now empty.
+# The Release button: Actions → Release → Run workflow, on main.
+#   prepare  works out the version and checks the tag and the changelog
+#   app      builds each app once, with that version, and tests it; unit runs the unit tests
+#   oldest   tests the same apps on macOS 15
+#   tag      commits "Release X.Y.Z" to main (the version and the CHANGELOG entries under it) and tags it
+#   publish  puts the zips that were tested into the GitHub release; nothing is built again
+# If it fails before the push, nothing changed: fix the cause and run it again, or use "Re-run failed jobs" if a runner
+# was missing. If publish fails after the push, use "Re-run failed jobs" within 30 days, while the zips are kept, and
+# keep the tag; running Release again would fail, since Unreleased is now empty.
 on:
   workflow_dispatch:
     inputs:
@@ -23,12 +28,11 @@ permissions:
 
 jobs:
   prepare:
-    name: Bump, build, test and tag
-    runs-on: macos-15 # Apple silicon
-    timeout-minutes: 30
-    permissions:
-      contents: write # push the release commit and the tag to main
+    name: Work out the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
+      version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
       - name: Require main
@@ -43,7 +47,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # all tags, for the tag check
-          persist-credentials: true # the push below uses this token
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -72,35 +76,131 @@ jobs:
           fi
           node .github/scripts/release.mjs check-changelog CHANGELOG.md
           echo "Releasing $version (current $current)."
-          echo "current=$current" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Bump the version and the changelog
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
+  # The next three jobs are those of tests.yml, with the new version in the apps.
+  app:
+    name: ${{ matrix.name }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Apple silicon, kind: apple-silicon, tests: test }
+          - { name: Intel through Rosetta, kind: intel, tests: "test:intel" }
+    runs-on: xcode-27 # macOS 27 on Apple silicon
+    timeout-minutes: 20
+    env:
+      # The Command Line Tools instead of the runner's Xcode, as in local development.
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: ./.github/actions/build-app
+        with:
+          kind: ${{ matrix.kind }}
+          version: ${{ needs.prepare.outputs.version }}
+      - name: Test
+        run: npm run ${{ matrix.tests }}
+
+  unit:
+    name: Unit tests
+    needs: prepare
+    runs-on: xcode-27 # macOS 27 on Apple silicon
+    timeout-minutes: 20
+    env:
+      # The Command Line Tools instead of the runner's Xcode, as in local development.
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Show the tools
+        run: xcode-select -p && swift --version
+      - name: Test
+        run: npm run test:unit
+
+  oldest:
+    name: ${{ matrix.name }}
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Apple silicon on macOS 15, kind: apple-silicon, runner: macos-15, tests: test }
+          - { name: Intel on macOS 15, kind: intel, runner: macos-15-intel, tests: "test:intel" } # an Intel Mac
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: SiteHop-${{ matrix.kind }}
+          path: zip
+      - name: Unpack the app built on macOS 27
         run: |
-          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' src/Info.plist)
-          if [[ ! "$build" =~ ^[0-9]+$ ]]; then
-            echo "::error::CFBundleVersion \"$build\" is not a whole number."
+          sw_vers && uname -m
+          mkdir -p bin
+          ditto -x -k zip/*.zip bin
+          codesign --verify --strict bin/SiteHop.app
+      - name: Test
+        run: npm run ${{ matrix.tests }}
+
+  tag:
+    name: Commit and tag
+    needs: [prepare, app, unit, oldest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # push the release commit and the tag to main
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7 # the commit this run started from, which is the one that was built
+        with:
+          fetch-depth: 0
+          persist-credentials: true # the push below uses this token
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: SiteHop-*
+          merge-multiple: true
+          path: zip
+
+      - name: Require that main hasn't moved
+        run: |
+          main=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "::error::main moved to $main while $GITHUB_SHA was tested. Nothing was pushed; run Release again."
             exit 1
           fi
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" src/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $((build + 1))" src/Info.plist
+
+      - name: Set the version and move the changelog entries
+        run: |
+          node .github/scripts/release.mjs set-version src/Info.plist "$VERSION"
           node .github/scripts/release.mjs changelog CHANGELOG.md "$VERSION" "$(date -u +%Y-%m-%d)"
           git diff --stat
 
-      # Build and test both apps before anything is committed, so a failure pushes nothing. Same builds as the publish job.
-      - name: Build and test for Intel
-        run: ARCH=x86_64 ./build.sh && npm run test:intel
-
-      - name: Build and test for Apple silicon
-        run: ./build.sh && npm test
+      - name: Check that both apps have the version to commit
+        run: |
+          for kind in apple-silicon intel; do
+            unzip -p "zip/SiteHop-$VERSION-$kind.zip" SiteHop.app/Contents/Info.plist | cmp - src/Info.plist
+          done
 
       - name: Commit, tag and push
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -112,53 +212,35 @@ jobs:
 
   # In the same run: a tag pushed with GITHUB_TOKEN starts no other workflow. Safe to re-run with Re-run failed jobs.
   publish:
-    name: Build, test and publish
-    needs: prepare
-    runs-on: macos-15 # Apple silicon
-    timeout-minutes: 30
+    name: Publish
+    needs: [prepare, tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
-      contents: write # create the release and upload the zip
+      contents: write # create the release and upload the zips
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/download-artifact@v8
         with:
-          node-version: 24
+          pattern: SiteHop-*
+          merge-multiple: true
 
-      - name: Check the tag against the app version
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
+      - name: Check both apps against the tag
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Tag $TAG is not vX.Y.Z."
-            exit 1
-          fi
-          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' src/Info.plist)
-          if [[ "$TAG" != "v$version" ]]; then
-            echo "::error::Tag $TAG does not match CFBundleShortVersionString $version in src/Info.plist (expected v$version)."
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-
-      # One app per kind of Mac. ditto, not zip, keeps the signature and extended attributes.
-      - name: Build, test and zip for Apple silicon
-        run: |
-          ./build.sh && npm test
-          ditto -c -k --keepParent bin/SiteHop.app "SiteHop-$VERSION-apple-silicon.zip"
-
-      - name: Build, test and zip for Intel
-        run: |
-          ARCH=x86_64 ./build.sh && npm run test:intel
-          ditto -c -k --keepParent bin/SiteHop.app "SiteHop-$VERSION-intel.zip"
+          for kind in apple-silicon intel; do
+            unzip -p "SiteHop-$VERSION-$kind.zip" SiteHop.app/Contents/Info.plist | cmp - src/Info.plist
+          done
 
       - name: Checksums
         run: shasum -a 256 "SiteHop-$VERSION-apple-silicon.zip" "SiteHop-$VERSION-intel.zip" | tee checksums.txt
 
       - name: Write release notes
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           requirements="https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/requirements.md"
           {
@@ -192,7 +274,6 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           # Safe to re-run: a failed attempt may have left a release or draft behind.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
