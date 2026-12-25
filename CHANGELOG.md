@@ -30,8 +30,7 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 ### Security
 
-- **OpenVPN profiles are checked more strictly**, at import and before every start. A profile can no longer bring in files from outside its own folder or anything but certificates and keys, and can't run programs inside the VPN's container by writing the setting in an unusual way. Only settings SiteHop knows are kept. If a VPN added earlier is refused, get a new profile from your provider.
-- A zip that claims to be smaller than it is can no longer fill the disk during import.
+- **OpenVPN profiles and zips are checked more strictly**, when you add a VPN and each time it connects. We recommend this update to everyone, especially if you add profiles from sources you don't fully trust. If a VPN you added earlier is refused, get a new profile from your provider.
 
 ## [1.0.0] - 2026-12-11
 
