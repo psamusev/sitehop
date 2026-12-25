@@ -416,6 +416,10 @@ func renderRuntimeConfig(_ source: String, server: PoolServer) -> String {
     }.joined(separator: "\n")
 }
 
+func configFingerprint(_ config: String) -> String {
+    SHA256.hash(data: Data(config.utf8)).map { String(format: "%02x", $0) }.joined()
+}
+
 /// Writes profile.conf for the chosen server (or `address`) and returns its fingerprint.
 /// The fingerprint labels the container, so Compose recreates it exactly when the running one has a different config:
 /// Gluetun reads its profile only at start, and Compose doesn't see changes inside a mounted folder.
@@ -433,11 +437,10 @@ func writeRuntimeConfig(profile: String, address: String? = nil) throws -> (fing
     try Pool.save(pool, profile)
 
     let rendered = renderRuntimeConfig(source, server: server)
-    let fingerprint = SHA256.hash(data: Data(rendered.utf8)).map { String(format: "%02x", $0) }.joined()
     let target = folder.appendingPathComponent(profileConfigName)
     if (try? String(contentsOf: target, encoding: .utf8)) != rendered {
         try? FileManager.default.removeItem(at: target)
         try ProfileStore.writePrivate(Data(rendered.utf8), to: target)
     }
-    return (fingerprint, server)
+    return (configFingerprint(rendered), server)
 }

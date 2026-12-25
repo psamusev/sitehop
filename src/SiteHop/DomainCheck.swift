@@ -49,16 +49,20 @@ struct DomainReport {
     var downEverywhere: [String] = []
 }
 
-/// Checks the domains through the tunnel only and blocks until done. Used by server tests.
-func checkDomainsBlocking(_ domains: [String], port: Int, attempts: [TimeInterval] = serverTestAttempts) -> DomainReport {
+/// Checks the domains through the tunnel only and blocks until done, or until `cancelled` says so, which returns nil.
+/// Used by server tests.
+func checkDomainsBlocking(_ domains: [String], port: Int, attempts: [TimeInterval] = serverTestAttempts,
+                          cancelled: () -> Bool) -> DomainReport? {
     let done = DispatchSemaphore(value: 0)
     let result = ResultBox<DomainReport>()
     checkDomains(domains, port: port, direct: false, attempts: attempts) { report in
         result.value = report
         done.signal()
     }
-    done.wait()
-    return result.value!
+    while done.wait(timeout: .now() + 0.2) == .timedOut {
+        if cancelled() { return nil }
+    }
+    return result.value
 }
 
 /// Loads https://<domain>/ through the tunnel and, when `direct` is set, over the normal route too.

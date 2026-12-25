@@ -11,6 +11,8 @@ import Foundation
     private(set) var note: String?
     private var started = false
     private var generation = 0
+    /// The server test under way, if any.
+    private var test: TestCancellation?
     private var waiters: [@MainActor (String?) -> Void] = []
     private let queue: DispatchQueue
 
@@ -24,6 +26,7 @@ import Foundation
 
     func start() {
         generation += 1
+        test?.cancel()
         let current = generation
         started = true
         note = nil
@@ -77,31 +80,47 @@ import Foundation
         }
     }
 
-    /// Tests servers on the tunnel's queue, then leaves the tunnel on the first that passed, the one used before
-    /// if it does as well as any, or the best ticked one.
+    /// Tests servers in temporary containers, then moves the tunnel to the first that passed, or to the best ticked
+    /// one. It stays where it is when no other server did better, and after a test of every server if its own passed. A ready tunnel stays ready and in use until that move.
     /// `progress` and `completion` run on the main thread. Starting or stopping the tunnel abandons the run.
     func testServers(_ addresses: [String], domains: [String], stopAtFirstPass: Bool, tickReachable: Bool,
                      reusing: ReusedResults = .none,
                      progress: @escaping @MainActor (_ index: Int, _ address: String, _ result: PoolServer?) -> Void,
                      completion: @escaping @MainActor (_ passed: PoolServer?, _ failure: String?) -> Void) {
         generation += 1
+        test?.cancel()
+        let cancellation = TestCancellation()
+        test = cancellation
         let current = generation
         let profile = profile
+        let wasReady = isReady
         started = true
         note = nil
-        state = .starting
+        if !wasReady { state = .starting }
         let report = noteReporter(current)
         queue.async {
-            let stale = { DispatchQueue.main.sync { MainActor.assumeIsolated { current != self.generation } } }
+            // The servers DNS lists now, so a retired one can be told from a slow one.
+            _ = try? Pool.refresh(profile)
             let before = Pool.load(profile).current
             let passed = runServerTests(profile: profile, addresses: addresses, domains: domains,
-                                        stopAtFirstPass: stopAtFirstPass, reusing: reusing, shouldStop: stale,
+                                        stopAtFirstPass: stopAtFirstPass, reusing: reusing,
+                                        cancelled: { cancellation.isCancelled },
                                         downloadProgress: report) { index, address, result in
                 DispatchQueue.main.async { if current == self.generation { progress(index, address, result) } }
             }
-            if stale() { return }
+            if cancellation.isCancelled { return }
             if tickReachable { _ = try? tickReachableServers(profile: profile, domains: domains) }
-            let next = serverAfterTest(Pool.load(profile), passed: passed?.address, before: before, domains: domains)
+            let pool = Pool.load(profile)
+            let next = serverAfterTest(pool, passed: passed?.address, before: before, domains: domains, stay: !stopAtFirstPass)
+                ?? Pool.choose(pool, domains: domains)?.address
+            let goesOn = DispatchQueue.main.sync {
+                MainActor.assumeIsolated {
+                    guard current == self.generation else { return false }
+                    if next != before, self.isReady { self.state = .starting }
+                    return true
+                }
+            }
+            guard goesOn else { return }
             var failure: String?
             do { try startGluetun(profile: profile, address: next, progress: report) } catch { failure = error.localizedDescription }
             DispatchQueue.main.async {
@@ -115,6 +134,7 @@ import Foundation
 
     func stop(completion: @escaping @MainActor () -> Void) {
         generation += 1
+        test?.cancel()
         note = nil
         let pending = waiters
         waiters = []

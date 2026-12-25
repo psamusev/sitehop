@@ -22,7 +22,7 @@ import AppKit
         self.profile = profile
         self.launcher = launcher
         super.init()
-        let explanation = NSTextField(wrappingLabelWithString: "SiteHop uses only ticked servers. Test All Servers checks each server on the sites it has no recent result for, then ticks those where every site loads. Test Again checks every site on every server.")
+        let explanation = NSTextField(wrappingLabelWithString: "SiteHop uses only ticked servers. Test All Servers checks each server on the sites it has no recent result for, then ticks those where every site loads. Test Again checks every site on every server. The VPN stays in use meanwhile.")
         explanation.textColor = .secondaryLabelColor
         explanation.font = .systemFont(ofSize: 12)
         info.textColor = .secondaryLabelColor
@@ -83,6 +83,8 @@ import AppKit
     }
 
     private var testing = false
+    /// The server under test; its row says so.
+    private var testedAddress: String?
 
     private func showInfo(_ text: String) {
         info.stringValue = text
@@ -91,6 +93,7 @@ import AppKit
 
     func setTesting(_ testing: Bool) {
         self.testing = testing
+        if !testing { testedAddress = nil }
         testAll.isEnabled = !testing && launcher?.dockerMissing == nil
         testAll.toolTip = launcher?.dockerMissing == nil ? nil : "Needs a Docker engine with its command line tool."
         testAgain.isEnabled = testAll.isEnabled
@@ -103,10 +106,12 @@ import AppKit
     @objc private func runAgain() { startTests(onlyUnchecked: false) }
 
     private func startTests(onlyUnchecked: Bool) {
-        launcher?.testAllServers(profile: profile, onlyUnchecked: onlyUnchecked, progress: { [weak self] text in
+        launcher?.testAllServers(profile: profile, onlyUnchecked: onlyUnchecked, progress: { [weak self] text, address in
+            self?.testedAddress = address
             self?.reload()
             self?.showInfo(text)
         }, completion: { [weak self] summary in
+            self?.testedAddress = nil
             self?.reload()
             self?.showInfo(summary)
         })
@@ -147,6 +152,7 @@ import AppKit
     }
 
     private func describe(_ server: PoolServer) -> String {
+        if server.address == testedAddress { return "Testing…" }
         var parts: [String] = []
         let domains = Settings.load(profile).domains
         let sites = withoutZones(domains)

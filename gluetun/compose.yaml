@@ -1,9 +1,12 @@
-# Gluetun tunnel started and stopped by SiteHop, one Compose project per profile (sitehop-<profile>-<hash>).
+# Gluetun tunnel started and stopped by SiteHop, one Compose project per profile (sitehop-<profile>-<hash>),
+# and one per server test (sitehop-<profile>-<hash>-test-<n>), which lasts as long as the test.
 # The app passes the profile's folders and port through the environment:
-#   SITEHOP_PORT                loopback port of this profile's HTTP proxy (8888 for the first profile, then 8889, ...)
+#   SITEHOP_PORT                loopback port of this profile's HTTP proxy (8888 for the first profile, then 8889, ...);
+#                               any free port for a server test
 #   SITEHOP_PROFILE_DIR         folder holding profile.conf and its certificate/key files
+#   SITEHOP_CONFIG_NAME         the config in that folder: profile.conf unless a server test names its own
 #   SITEHOP_SECRETS_DIR         folder holding openvpn_user and openvpn_password
-#   SITEHOP_CONFIG_FINGERPRINT  SHA-256 of the profile.conf being started. As a label it makes Compose
+#   SITEHOP_CONFIG_FINGERPRINT  SHA-256 of the config being started. As a label it makes Compose
 #                               recreate the container whenever the running one has a different config.
 # The folders live in ~/Library/Application Support/SiteHop/profiles/<name>/, never in this project.
 name: sitehop
@@ -20,7 +23,7 @@ services:
     environment:
       VPN_SERVICE_PROVIDER: custom
       VPN_TYPE: openvpn
-      OPENVPN_CUSTOM_CONFIG: /gluetun/profile/profile.conf
+      OPENVPN_CUSTOM_CONFIG: /gluetun/profile/${SITEHOP_CONFIG_NAME:-profile.conf}
       OPENVPN_USER_SECRETFILE: /run/secrets/openvpn_user
       OPENVPN_PASSWORD_SECRETFILE: /run/secrets/openvpn_password
       HTTPPROXY: "on"

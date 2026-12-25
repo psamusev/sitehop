@@ -16,8 +16,13 @@ private let yesterday = Date().addingTimeInterval(-recentResultLifetime - 60)
 
 @Suite struct ServerAfterTestTests {
     private let sites = ["video.example"]
-    private func next(_ servers: [PoolServer], passed: String? = nil) -> String? {
-        serverAfterTest(makePool(servers, current: 2), passed: passed, before: "203.0.113.1", domains: sites)
+    private func next(_ servers: [PoolServer], passed: String? = nil, stay: Bool = false) -> String? {
+        serverAfterTest(makePool(servers, current: 2), passed: passed, before: "203.0.113.1", domains: sites, stay: stay)
+    }
+
+    @Test func afterATestOfEveryServerTheTunnelMovesOnlyWhenItsOwnFails() {
+        #expect(next([makeServer(1, passed: sites), makeServer(2, passed: sites)], passed: "203.0.113.2", stay: true) == "203.0.113.1")
+        #expect(next([makeServer(1, failed: sites), makeServer(2, passed: sites)], passed: "203.0.113.2", stay: true) == "203.0.113.2")
     }
 
     @Test func theServerThatPassedIsUsed() {

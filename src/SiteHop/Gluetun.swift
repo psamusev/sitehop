@@ -20,9 +20,10 @@ func composeProject(_ profile: String) -> String {
     return "sitehop-" + (slug.isEmpty ? "" : slug + "-") + hash
 }
 
-func composeArguments(profile: String) throws -> (arguments: [String], environment: [String: String]) {
+/// The Compose command for the profile's own tunnel, or for another `project` with the same files, such as a server test.
+func composeArguments(profile: String, project: String? = nil) throws -> (arguments: [String], environment: [String: String]) {
     guard ProfileStore.names().contains(profile) else { throw SetupError("The VPN profile “\(profile)” is missing.") }
-    return (["compose", "-p", composeProject(profile), "-f", try composeFile().path],
+    return (["compose", "-p", project ?? composeProject(profile), "-f", try composeFile().path],
             ["SITEHOP_PROFILE_DIR": ProfileStore.configDirectory(for: profile).path,
              "SITEHOP_SECRETS_DIR": ProfileStore.directory(for: profile).path,
              "SITEHOP_PORT": String(Settings.load(profile).port)])
@@ -69,26 +70,31 @@ enum TunnelLock {
 }
 
 /// `progress` hears about slow steps, such as the first download of the tunnel image, from the calling thread.
-/// The outcome goes to the event log unless `logged` is false, as in a server test, which starts one server after another.
-func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool = false, logged: Bool = true,
+/// The outcome goes to the event log.
+func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool = false,
                   progress: ((String) -> Void)? = nil) throws {
     do {
         try TunnelLock.hold(profile) {
             try startGluetunLocked(profile: profile, address: address, openEngineApp: openEngineApp, progress: progress)
         }
     } catch {
-        if logged { EventLog.record(.connectFailed, profile: profile, server: Pool.load(profile).currentNumber, code: EventCode(error)) }
+        EventLog.record(.connectFailed, profile: profile, server: Pool.load(profile).currentNumber, code: EventCode(error))
         throw error
     }
-    if logged { EventLog.record(.connected, profile: profile, server: Pool.load(profile).currentNumber) }
+    EventLog.record(.connected, profile: profile, server: Pool.load(profile).currentNumber)
 }
 
-func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?) throws {
+/// Throws when the profile's settings or the docker command can't be used.
+func requireUsableTunnelSetup(_ profile: String) throws {
     // A settings file from a newer SiteHop, or one that can't be read, has no port or domains we can trust.
     if let blocker = Settings.blocker(profile) { throw SetupError(blocker, .storedFile) }
     if let problem = dockerProblem(reuse: true) {
         throw SetupError(problem, problem == composeMissingMessage ? .composeMissing : problem == composeOutdatedMessage ? .composeOutdated : .dockerMissing)
     }
+}
+
+func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?) throws {
+    try requireUsableTunnelSetup(profile)
     var (compose, environment) = try composeArguments(profile: profile)
     try waitForDockerEngine(openApp: openEngineApp)
     try ensureTunnelImage(compose: compose, environment: environment, progress: progress)
@@ -96,8 +102,13 @@ func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, 
 
     // A running container is kept only when its label shows it started with this exact config.
     environment["SITEHOP_CONFIG_FINGERPRINT"] = try writeRuntimeConfig(profile: profile, address: address).fingerprint
+    try composeUp(compose, environment, port: port)
+}
+
+/// Starts a tunnel's container, waits until it is healthy and checks that its proxy is published on the loopback port.
+func composeUp(_ compose: [String], _ environment: [String: String], port: Int, cancelled: (() -> Bool)? = nil) throws {
     let up = try dockerCommand(compose + ["up", "-d", "--wait", "--wait-timeout", "60", gluetunService],
-                               timeout: 90, environment: environment)
+                               timeout: 90, environment: environment, cancelled: cancelled)
     guard up.status == 0 else {
         if up.output.contains("port is already allocated") || up.output.contains("address already in use") {
             throw SetupError("Another program or container already uses port \(port).", .portInUse)
@@ -152,13 +163,15 @@ func describePullFailure(_ output: String) -> String {
 }
 
 /// Downloads the Gluetun image as its own step, with a longer limit than `up`, when the engine doesn't have it yet.
-func ensureTunnelImage(compose: [String], environment: [String: String], progress: ((String) -> Void)?) throws {
+func ensureTunnelImage(compose: [String], environment: [String: String], progress: ((String) -> Void)?,
+                       cancelled: (() -> Bool)? = nil) throws {
     let image = try tunnelImageName()
     if try dockerCommand(["image", "inspect", "--format", "{{.Id}}", image], timeout: 15).status == 0 { return }
     progress?("Downloading the tunnel software (first start only)…")
     let pull = try dockerCommand(compose + ["pull", gluetunService], timeout: 600, environment: environment,
                                  timeoutMessage: "The download of the tunnel software didn’t finish in 10 minutes. "
-                                     + "See “The tunnel software doesn’t download” in Troubleshooting.")
+                                     + "See “The tunnel software doesn’t download” in Troubleshooting.",
+                                 cancelled: cancelled)
     guard pull.status == 0 else {
         let message = describePullFailure(pull.output)
         throw SetupError(message, message.hasPrefix(registryRefused) ? .downloadRefused : .downloadFailed)
@@ -176,6 +189,17 @@ func neededTunnelProjects() -> Set<String> {
     Set(ProfileStore.names().filter(Settings.keepsTunnel).map(composeProject))
 }
 
+/// Every profile by its Compose project.
+func tunnelOwners() -> [String: String] {
+    Dictionary(ProfileStore.names().map { (composeProject($0), $0) }, uniquingKeysWith: { first, _ in first })
+}
+
+/// Whether the project belongs to a server test that some SiteHop process runs now.
+func isRunningTest(_ project: String, owners: [String: String]) -> Bool {
+    guard owners[project] == nil, let test = testProjectParts(project), let profile = owners[test.project] else { return false }
+    return TestSlot.take(profile, test.number) == nil
+}
+
 /// Removes one tunnel project, whether or not an imported profile still exists for it. Compose finds the project's
 /// containers and network by their labels, so this works for projects an earlier session or a deleted profile left.
 func removeTunnelProject(_ project: String) throws {
@@ -188,7 +212,8 @@ func removeTunnelProject(_ project: String) throws {
 /// Removes tunnels that nothing owns any more (after a crash, a force quit or a deleted profile), when the engine is
 /// already running; never starts the engine. Returns the projects removed. Failures go to standard error. Blocking.
 /// A project of an existing profile is removed under that profile's lock and only if the profile still has no domains
-/// when it gets the lock, so a tunnel started meanwhile stays.
+/// when it gets the lock, so a tunnel started meanwhile stays. A server test's project is removed only when no SiteHop
+/// process runs that test any more.
 @discardableResult
 func cleanUpLeftoverTunnels() -> [String] {
     guard dockerEngineAnswers(),
@@ -196,7 +221,7 @@ func cleanUpLeftoverTunnels() -> [String] {
           listing.status == 0,
           let data = listing.output.data(using: .utf8),
           let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
-    let owners = Dictionary(ProfileStore.names().map { (composeProject($0), $0) }, uniquingKeysWith: { first, _ in first })
+    let owners = tunnelOwners()
     var removed: [String] = []
     for project in leftoverTunnelProjects(listed: rows.compactMap { $0["Name"] as? String }, keep: []) {
         do {
@@ -207,6 +232,10 @@ func cleanUpLeftoverTunnels() -> [String] {
                     return true
                 }
                 if done { removed.append(project) }
+            } else if let test = testProjectParts(project), let profile = owners[test.project] {
+                guard let slot = TestSlot.take(profile, test.number) else { continue }
+                try slot.cleanUp()
+                removed.append(project)
             } else {
                 try removeTunnelProject(project)
                 removed.append(project)
@@ -229,64 +258,6 @@ func stopGluetunLocked(profile: String) throws {
     guard result.status == 0 else {
         throw SetupError("Gluetun did not stop. \(result.output.split(whereSeparator: \.isNewline).last ?? "")")
     }
-}
-
-/// Starts the tunnel on one server, checks the domains through it, and records the result. Blocking.
-/// Domains whose stored result is reused (`reusing`) aren't checked, and a server that needs no check isn't started at all;
-/// its stored result is returned. The result of a test that checked
-/// only some domains still describes the whole list through the per-domain results.
-@discardableResult
-func testServer(profile: String, address: String, domains: [String], reusing: ReusedResults = .none,
-                downloadProgress: ((String) -> Void)? = nil) -> PoolServer? {
-    let stored = reusing == .none ? nil : Pool.load(profile).servers.first { $0.address == address }
-    let toCheck = sitesToTest(domains, on: stored, reusing: reusing)
-    if let stored, !needsServerTest(domains, on: stored, reusing: reusing) { return stored }
-    var report = DomainReport(lines: [], summary: "", failed: [])
-    var failure: String?
-    // Held across start and check, so no other process moves the tunnel to another server mid-check.
-    TunnelLock.hold(profile) {
-        do {
-            try startGluetun(profile: profile, address: address, logged: false, progress: downloadProgress)
-            report = checkDomainsBlocking(toCheck, port: Settings.load(profile).port)
-        } catch {
-            failure = error.localizedDescription
-        }
-    }
-    var result: PoolServer?
-    try? Pool.update(profile) { pool in
-        guard let index = pool.servers.firstIndex(where: { $0.address == address }) else { return }
-        if let failure {
-            pool.servers[index].checkedAt = Date()
-            pool.servers[index].error = failure
-        } else {
-            pool.record(at: index, domains: toCheck, failed: report.failed, refused: report.refused)
-        }
-        result = pool.servers[index]
-        // An unlisted server that can't even start the tunnel has most likely been retired.
-        if failure != nil && !pool.servers[index].inDNS { pool.servers.remove(at: index) }
-    }
-    return result
-}
-
-/// Tests servers in order and returns the first that loads every domain. Blocking.
-/// `shouldStop` lets the caller abandon the run; `progress` sees each server before and after its test.
-func runServerTests(profile: String, addresses: [String], domains: [String], stopAtFirstPass: Bool,
-                 reusing: ReusedResults = .none,
-                 shouldStop: () -> Bool = { false }, downloadProgress: ((String) -> Void)? = nil,
-                 progress: (_ index: Int, _ address: String, _ result: PoolServer?) -> Void) -> PoolServer? {
-    var passed: PoolServer?
-    for (index, address) in addresses.enumerated() {
-        if shouldStop() { break }
-        progress(index, address, nil)
-        let result = testServer(profile: profile, address: address, domains: domains, reusing: reusing,
-                                downloadProgress: downloadProgress)
-        progress(index, address, result)
-        if let result, result.reachable(for: domains) == true {
-            passed = passed ?? result
-            if stopAtFirstPass { break }
-        }
-    }
-    return passed
 }
 
 /// Ticks exactly the servers that loaded every domain, when at least one did. Returns how many passed.
