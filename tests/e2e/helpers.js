@@ -16,6 +16,9 @@ if (Number(process.versions.node.split('.')[0]) < minimumNode) {
 const executable = process.env.SITEHOP_BIN
   || path.join(import.meta.dirname, '..', '..', 'bin', 'SiteHop.app', 'Contents', 'MacOS', 'SiteHop');
 
+/** The built app itself. When SITEHOP_BIN is a script that starts the app, SITEHOP_APP says where the app is. */
+const appBundle = process.env.SITEHOP_APP || path.resolve(executable, '..', '..', '..');
+
 /** A throwaway folder with a data folder inside, and a runner that points the app at it. */
 function workspace(t) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'sitehop-test-'));
@@ -62,4 +65,4 @@ const sampleProfile = [
 ].join('\r\n');
 const sampleFiles = ['ca.crt', 'certs/client one.crt', 'client.key', 'ta.key'];
 
-export { executable, workspace, write, zip, mode, pacRouter, blockSites, openSites, sampleProfile, sampleFiles };
+export { executable, appBundle, workspace, write, zip, mode, pacRouter, blockSites, openSites, sampleProfile, sampleFiles };
