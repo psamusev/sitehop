@@ -111,8 +111,9 @@ func freeLoopbackPort() throws -> Int {
 private struct TestOutcome: Sendable {
     /// What the sites answered; nil when the tunnel didn't start.
     var report: DomainReport?
-    var failure: String?
-    /// Nil when the test failed for a reason that has nothing to do with the VPN connection, such as Docker.
+    var failure: SetupError?
+    /// Nil when the test failed for a reason that has nothing to do with the server, such as Docker. Such a test ends the
+    /// run and records nothing.
     var connection: TestConnection?
     /// The profile's own tunnel stopped answering while this test was connected.
     var silencedTunnel = false
@@ -170,7 +171,7 @@ private func startTestTunnel(_ slot: TestSlot, address: String, cancelled: @esca
     let profile = slot.profile
     try requireUsableTunnelSetup(profile)
     var (compose, environment) = try composeArguments(profile: profile, project: slot.project)
-    try waitForDockerEngine(openApp: false)
+    try waitForDockerEngine(openApp: false, cancelled: cancelled)
     try ensureTunnelImage(compose: compose, environment: environment, progress: progress, cancelled: cancelled)
     guard let server = Pool.load(profile).servers.first(where: { $0.address == address }) else {
         throw SetupError("The server \(address) is no longer in the list.")
@@ -184,8 +185,7 @@ private func startTestTunnel(_ slot: TestSlot, address: String, cancelled: @esca
     do {
         try composeUp(compose, environment, port: port, cancelled: cancelled)
     } catch let error as SetupError where error.code == .unhealthy {
-        let logs = try? dockerCommand(compose + ["logs", "--tail", "300", gluetunService], timeout: 10, environment: environment)
-        loginRefused = logs?.output.contains("AUTH_FAILED") == true
+        loginRefused = loginWasRefused(compose, environment)
         throw error
     }
     return port
@@ -211,6 +211,7 @@ private func tryServer(profile: String, address: String, domains: [String], watc
         // Before the container goes, so no other test takes its end for a lost connection.
         defer { crowd?.disconnected(port) }
         let report = checkDomainsBlocking(domains, port: port, cancelled: cancelled)
+        if report?.failed.isEmpty == false, !cancelled() { try requireRunningEngine() }
         if let crowd {
             var outcome = TestOutcome(report: report, connection: .connected)
             if let report, !cancelled() { crowd.judge(&outcome, port: port, allLoaded: !domains.isEmpty && report.failed.isEmpty) }
@@ -219,8 +220,8 @@ private func tryServer(profile: String, address: String, domains: [String], watc
         let silenced = !cancelled() && watchedPort.map { !tunnelAnswers(port: $0) } == true
         return TestOutcome(report: report, connection: .connected, silencedTunnel: silenced)
     } catch {
-        let connection: TestConnection? = (error as? SetupError)?.code == .unhealthy ? (loginRefused ? .loginRefused : .failed) : nil
-        return TestOutcome(failure: error.localizedDescription, connection: connection)
+        let failure = error as? SetupError ?? SetupError(error.localizedDescription)
+        return TestOutcome(failure: failure, connection: failure.code == .unhealthy ? (loginRefused ? .loginRefused : .failed) : nil)
     }
 }
 
@@ -231,13 +232,13 @@ private func recordTest(profile: String, address: String, domains: [String], _ o
         guard let index = pool.servers.firstIndex(where: { $0.address == address }) else { return }
         if let report = outcome.report {
             pool.record(at: index, domains: domains, failed: report.failed, refused: report.refused)
+            result = pool.servers[index]
         } else {
-            pool.servers[index].checkedAt = Date()
-            pool.servers[index].error = outcome.failure
+            result = pool.servers[index]
+            result?.checkedAt = Date()
+            result?.error = outcome.failure?.message
+            pool.recordNoConnection(address, outcome.failure?.message)
         }
-        result = pool.servers[index]
-        // An unlisted server that can't even start the tunnel has most likely been retired.
-        if outcome.failure != nil && !pool.servers[index].inDNS { pool.servers.remove(at: index) }
     }
     return result
 }
@@ -289,6 +290,8 @@ enum TestPause {
 }
 
 /// Tests servers in order, up to `atOnce` together, and returns the first that loads every domain. Blocking.
+/// `problem` says why the run ended early, such as a Docker engine that stopped. It is no server's fault, so the test that
+/// ran into it records nothing.
 ///
 /// Servers are tested one at a time until one has connected, which shows that the plan allows a connection next to the
 /// tunnel. A server that fails among others, in a way that a further connection limit may have caused, is tested again on
@@ -305,7 +308,7 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
                     reusing: ReusedResults = .none, atOnce wanted: Int = serversTestedAtOnce,
                     cancelled: @escaping @Sendable () -> Bool = { false }, downloadProgress: (@Sendable (String) -> Void)? = nil,
                     pausing: (TestPause?) -> Void = { _ in },
-                    progress: (_ index: Int, _ address: String, _ result: PoolServer?) -> Void) -> PoolServer? {
+                    progress: (_ index: Int, _ address: String, _ result: PoolServer?) -> Void) -> (passed: PoolServer?, problem: SetupError?) {
     typealias Test = (index: Int, address: String, sites: [String])
     let start = Pool.load(profile)
     let port = Settings.load(profile).port
@@ -315,7 +318,8 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
     /// Failures that the connection limit may have caused.
     var unclear: [(test: Test, outcome: TestOutcome)] = []
     var passed: PoolServer?
-    var done: Bool { cancelled() || stopAtFirstPass && passed != nil }
+    var problem: SetupError?
+    var done: Bool { cancelled() || problem != nil || stopAtFirstPass && passed != nil }
     var crowdLimits = start.testsAtOnce ?? TestsAtOnce()
     var waiting = Array(addresses.enumerated())[...]
 
@@ -324,6 +328,7 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
         if let result, result.reachable(for: domains) == true { passed = passed ?? result }
     }
     func record(_ test: Test, _ outcome: TestOutcome) {
+        guard outcome.connection != nil else { problem = problem ?? outcome.failure; return }
         report(test, recordTest(profile: profile, address: test.address, domains: test.sites, outcome))
     }
     func rememberCrowdLimits() {
@@ -339,7 +344,9 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
         TunnelLock.hold(profile) {
             if pause != reason { pause = reason; pausing(reason) }
             if tunnelRuns(profile) {
-                do { try stopGluetunLocked(profile: profile) } catch { return TestOutcome(failure: error.localizedDescription) }
+                do { try stopGluetunLocked(profile: profile) } catch {
+                    return TestOutcome(failure: error as? SetupError ?? SetupError(error.localizedDescription))
+                }
             }
             return run(test)
         }
@@ -369,9 +376,10 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
     /// The next server that needs a test; reports those whose stored result does on the way.
     func next() -> Test? {
         while !done, let (index, address) = waiting.popFirst() {
-            let stored = reusing == .none ? nil : Pool.load(profile).servers.first { $0.address == address }
+            // One that has left the list since the run began needs no test.
+            guard let stored = Pool.load(profile).servers.first(where: { $0.address == address }) else { continue }
             let test: Test = (index, address, sitesToTest(domains, on: stored, reusing: reusing))
-            guard let stored, !needsServerTest(domains, on: stored, reusing: reusing) else { return test }
+            guard reusing != .none, !needsServerTest(domains, on: stored, reusing: reusing) else { return test }
             progress(index, address, nil)
             report(test, stored)
         }
@@ -431,6 +439,7 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
         if cancelled() { return false }
         unclear.remove(at: again)
         record(retried, alone)
+        if problem != nil { return false }
         if alone.connection == .connected { limit(); return true }
         watch.pauseDidNotHelp()
         if watch.extraConnectionWorks { recordUnclear() }
@@ -508,5 +517,5 @@ func runServerTests(profile: String, addresses: [String], domains: [String], sto
         }
     }
     if !done { recordUnclear() }
-    return passed
+    return (passed, problem)
 }

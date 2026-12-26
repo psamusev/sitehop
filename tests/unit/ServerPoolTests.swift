@@ -216,6 +216,15 @@ private let sites = ["video.example", "files.example"]
         #expect(!unclear([makeServer(1, failed: site), makeServer(2, failed: site)]))
     }
 
+    @Test func anOldFailureWithoutAStatusSaysNothing() {
+        let dayAgo = Date(timeIntervalSinceNow: -recentResultLifetime - 60)
+        let old = (10...16).map { makeServer($0, failed: site, at: dayAgo) }
+        // As after an update from 1.0.0, which stored a 403 without its status.
+        #expect(unclear((1...6).map { makeServer($0, refused: site) } + old))
+        #expect(!unclear([makeServer(1, refused: site)] + old))
+        #expect(!unclear([makeServer(1, refused: site), makeServer(2, passed: site, at: dayAgo)]))
+    }
+
     @Test func aServerWhoseTunnelDidNotStartCountsAsTried() {
         #expect(unclear([makeServer(1, refused: site), makeServer(2, error: "no tunnel")]))
     }

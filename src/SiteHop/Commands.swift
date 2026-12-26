@@ -169,7 +169,7 @@ func dockerEngineAnswers() -> Bool {
 
 /// Waits until `docker info` answers. When `openApp` is set and an engine app is installed but not running, opens it.
 /// Engines without an app (Colima, a remote DOCKER_HOST) must already be running.
-func waitForDockerEngine(openApp: Bool) throws {
+func waitForDockerEngine(openApp: Bool, cancelled: (() -> Bool)? = nil) throws {
     if dockerEngineAnswers() { return }
     _ = try dockerCommand(["version", "--format", "{{.Client.Version}}"], timeout: 6)
     let running = engineApps.contains { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
@@ -185,6 +185,7 @@ func waitForDockerEngine(openApp: Bool) throws {
     let deadline = Date().addingTimeInterval(starting ? 120 : 10)
     while Date() < deadline {
         Thread.sleep(forTimeInterval: 1)
+        if cancelled?() == true { throw CancellationError() }
         if dockerEngineAnswers() { return }
     }
     throw SetupError("A Docker engine isn’t running. Start one so that `docker info` works, then try again. Requirements lists the options.", .engineStopped)

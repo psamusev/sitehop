@@ -357,3 +357,31 @@ private let yesterday = Date().addingTimeInterval(-recentResultLifetime - 60)
         #expect(copy.testsAtOnce == pool.testsAtOnce)
     }
 }
+
+/// Which server a tunnel start tries after its own didn't connect.
+@Suite struct FailedStartTests {
+    private let sites = ["video.example"]
+
+    private func next(_ pool: ServerPool, failed: [Int], earlier: Set<String> = []) -> String? {
+        serverAfterFailedStart(pool, failed: failed.map { "203.0.113.\($0)" }, earlier: earlier, domains: sites)?.address
+    }
+
+    @Test func theBestTickedServerIsNextAndNoneTwice() {
+        let pool = makePool([makeServer(1), makeServer(2, enabled: false), makeServer(3), makeServer(4, passed: sites)], current: 1)
+        #expect(next(pool, failed: [1]) == "203.0.113.4")
+        #expect(next(pool, failed: [1, 4]) == "203.0.113.3")
+        #expect(next(pool, failed: [1, 4, 3]) == nil)
+    }
+
+    @Test func aStartTriesAsManyServersAsASwitch() {
+        let pool = makePool((1...9).map { makeServer($0) }, current: 1)
+        #expect(next(pool, failed: Array(1...5)) == "203.0.113.6")
+        #expect(next(pool, failed: Array(1...6)) == nil)
+    }
+
+    @Test func serversThatFailedAnEarlierStartComeLast() {
+        let pool = makePool((1...4).map { makeServer($0) }, current: 1)
+        #expect(next(pool, failed: [1], earlier: ["203.0.113.2", "203.0.113.3"]) == "203.0.113.4")
+        #expect(next(pool, failed: [1, 4], earlier: ["203.0.113.2", "203.0.113.3"]) == "203.0.113.2")
+    }
+}

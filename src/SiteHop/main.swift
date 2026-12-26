@@ -217,7 +217,7 @@ case "--test-servers":
         let before = Pool.load(profile).current
         Interrupt.watch()
         var paused = false
-        let passed = runServerTests(profile: profile, addresses: addresses, domains: domains, stopAtFirstPass: false,
+        let (passed, problem) = runServerTests(profile: profile, addresses: addresses, domains: domains, stopAtFirstPass: false,
                                    cancelled: { Interrupt.requested != 0 },
                                    downloadProgress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) },
                                    pausing: { pause in
@@ -235,6 +235,10 @@ case "--test-servers":
             exit(130)
         }
         Interrupt.stopWatching()
+        if let problem {
+            if paused, problem.code != .engineStopped { try startGluetun(profile: profile, address: before) }
+            throw SetupError("The test ended early, so the ticks are as they were. \(problem.message)", problem.code)
+        }
         let count = try tickReachableServers(profile: profile, domains: domains)
         let next = serverAfterTest(Pool.load(profile), passed: passed?.address, before: before, domains: domains, stay: true)
         try startGluetun(profile: profile, address: next,
@@ -317,7 +321,7 @@ case "--check-backend":
         guard let profile = profileArgument() else {
             throw SetupError("Import an OpenVPN profile first.")
         }
-        try startGluetun(profile: profile, progress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
+        try startTunnel(profile: profile, progress: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
         print("Gluetun healthy at 127.0.0.1:\(Settings.load(profile).port) through \(profile), project \(composeProject(profile))")
     } catch { fail(error) }
 

@@ -13,8 +13,8 @@ import Foundation
     private(set) var testPause: TestPause?
     private var started = false
     private var generation = 0
-    /// The server test under way, if any.
-    private var test: TestCancellation?
+    /// Ends the start or server test under way.
+    private var work: TestCancellation?
     private var waiters: [@MainActor (String?) -> Void] = []
     private let queue: DispatchQueue
 
@@ -28,7 +28,9 @@ import Foundation
 
     func start() {
         generation += 1
-        test?.cancel()
+        work?.cancel()
+        let cancellation = TestCancellation()
+        work = cancellation
         let current = generation
         started = true
         note = nil
@@ -38,7 +40,9 @@ import Foundation
         let report = noteReporter(current)
         queue.async {
             var failure: String?
-            do { try startGluetun(profile: profile, openEngineApp: true, progress: report) } catch { failure = error.localizedDescription }
+            do {
+                try startTunnel(profile: profile, openEngineApp: true, progress: report, cancelled: { cancellation.isCancelled })
+            } catch { failure = error.localizedDescription }
             DispatchQueue.main.async {
                 guard current == self.generation else { return }
                 self.settle(failure)
@@ -88,14 +92,16 @@ import Foundation
     /// one. It stays where it is when no other server did better, and after a test of every server if its own passed. A ready
     /// tunnel stays ready and in use until that move, unless the VPN plan allows one connection (`testPause`).
     /// `progress` and `completion` run on the main thread. Starting or stopping the tunnel abandons the run.
+    /// `problem` says why not every server was tested, such as a Docker engine that stopped; the tunnel isn't started again
+    /// without an engine.
     func testServers(_ addresses: [String], domains: [String], stopAtFirstPass: Bool, tickReachable: Bool,
                      reusing: ReusedResults = .none,
                      progress: @escaping @MainActor (_ index: Int, _ address: String, _ result: PoolServer?) -> Void,
-                     completion: @escaping @MainActor (_ passed: PoolServer?, _ failure: String?) -> Void) {
+                     completion: @escaping @MainActor (_ passed: PoolServer?, _ failure: String?, _ problem: SetupError?) -> Void) {
         generation += 1
-        test?.cancel()
+        work?.cancel()
         let cancellation = TestCancellation()
-        test = cancellation
+        work = cancellation
         let current = generation
         let profile = profile
         let wasReady = isReady
@@ -108,7 +114,7 @@ import Foundation
             // The servers DNS lists now, so a retired one can be told from a slow one.
             _ = try? Pool.refresh(profile)
             let before = Pool.load(profile).current
-            let passed = runServerTests(profile: profile, addresses: addresses, domains: domains,
+            let (passed, problem) = runServerTests(profile: profile, addresses: addresses, domains: domains,
                                         stopAtFirstPass: stopAtFirstPass, reusing: reusing,
                                         cancelled: { cancellation.isCancelled },
                                         downloadProgress: report,
@@ -123,7 +129,15 @@ import Foundation
                 DispatchQueue.main.async { if current == self.generation { progress(index, address, result) } }
             }
             if cancellation.isCancelled { return }
-            if tickReachable { _ = try? tickReachableServers(profile: profile, domains: domains) }
+            if let problem, problem.code == .engineStopped {
+                DispatchQueue.main.async {
+                    guard current == self.generation else { return }
+                    self.settle(problem.message)
+                    completion(passed, problem.message, problem)
+                }
+                return
+            }
+            if tickReachable, problem == nil { _ = try? tickReachableServers(profile: profile, domains: domains) }
             let pool = Pool.load(profile)
             let next = serverAfterTest(pool, passed: passed?.address, before: before, domains: domains, stay: !stopAtFirstPass)
                 ?? Pool.choose(pool, domains: domains)?.address
@@ -136,11 +150,13 @@ import Foundation
             }
             guard goesOn else { return }
             var failure: String?
-            do { try startGluetun(profile: profile, address: next, progress: report) } catch { failure = error.localizedDescription }
+            do {
+                try startGluetun(profile: profile, address: next, progress: report, cancelled: { cancellation.isCancelled })
+            } catch { failure = error.localizedDescription }
             DispatchQueue.main.async {
                 guard current == self.generation else { return }
                 self.settle(failure)
-                completion(passed, failure)
+                completion(passed, failure, problem)
                 if failure != nil { self.removeFailed(current) }
             }
         }
@@ -148,13 +164,17 @@ import Foundation
 
     func stop(completion: @escaping @MainActor () -> Void) {
         generation += 1
-        test?.cancel()
+        work?.cancel()
         note = nil
         testPause = nil
         let pending = waiters
         waiters = []
         pending.forEach { $0("The tunnel stopped.") }
-        guard started else { completion(); return }
+        // An earlier stop may still be removing the container, and quitting must not cut that short.
+        guard started else {
+            queue.async { DispatchQueue.main.async { completion() } }
+            return
+        }
         started = false
         state = .idle
         let profile = profile
