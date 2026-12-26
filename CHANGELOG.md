@@ -4,6 +4,8 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-26
+
 ### Added
 
 - **Whole zones.** Type a zone such as `*.com`, `*.org` or `.net` in **Add a site** to send every site in it through a VPN. A zone isn't checked and never makes SiteHop switch servers; a site listed on another VPN still goes through that one.
@@ -54,5 +56,6 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 - A small window for VPNs and sites, a Settings window, Open at Login, and opt-in checks for updates.
 - Command-line tools for scripting and diagnosing tunnels.
 
-[Unreleased]: https://github.com/psamusev/sitehop/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/psamusev/sitehop/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/psamusev/sitehop/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/psamusev/sitehop/releases/tag/v1.0.0
