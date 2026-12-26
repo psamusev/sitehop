@@ -10,17 +10,10 @@ let maxProfileFileSize = 1_000_000
 let maxArchiveSize: Int64 = 50_000_000
 let maxArchiveEntries = 2_000
 
-/// Directives whose argument is a file OpenVPN reads. Each file is copied next to profile.conf.
-let fileDirectives: Set<String> = ["ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2",
-                                           "pkcs12", "crl-verify", "dh", "extra-certs", "secret"]
-/// Directives that make OpenVPN run a program. Imported profiles may not use them.
-let scriptDirectives: Set<String> = ["up", "down", "route-up", "route-pre-down", "ipchange",
-                                             "client-connect", "client-disconnect", "learn-address",
-                                             "tls-verify", "auth-user-pass-verify", "plugin"]
-
 struct ConvertedProfile {
     var config: String
-    var files: [(source: URL, name: String)]
+    /// The files it names, read when they were checked.
+    var files: [(name: String, data: Data)]
     var needsCredentials: Bool
 }
 
@@ -33,20 +26,6 @@ func safeFileName(_ name: String) -> String {
     return result.isEmpty ? "file" : String(result.prefix(100))
 }
 
-func splitPathArgument(_ text: String, directive: String) throws -> (path: String, rest: String) {
-    if text.hasPrefix("\"") {
-        let body = text.dropFirst()
-        guard let close = body.firstIndex(of: "\"") else {
-            throw SetupError("The profile’s \(directive) line has an unmatched quote.")
-        }
-        return (String(body[..<close]), body[body.index(after: close)...].trimmingCharacters(in: .whitespaces))
-    }
-    let end = text.firstIndex(where: \.isWhitespace) ?? text.endIndex
-    let path = String(text[..<end])
-    guard !path.isEmpty else { throw SetupError("The profile’s \(directive) line has no file name.") }
-    return (path, text[end...].trimmingCharacters(in: .whitespaces))
-}
-
 func isInside(_ url: URL, _ root: URL) -> Bool {
     let path = url.resolvingSymlinksInPath().standardizedFileURL.path
     let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
@@ -55,84 +34,80 @@ func isInside(_ url: URL, _ root: URL) -> Bool {
 
 /// Rewrites an OpenVPN client profile for Gluetun's custom provider.
 /// File references move to the container's profile folder; inline blocks stay as they are.
-/// When `root` is set (a profile from an archive), referenced files must stay inside it.
+/// Referenced files must be in `root` (the unpacked archive), or for a plain profile in its own folder, and must be the
+/// certificate or key the setting expects: a profile comes from someone else and could name any file on this Mac.
 func convertProfile(at url: URL, within root: URL? = nil) throws -> ConvertedProfile {
     let data = try Data(contentsOf: url)
     guard data.count <= maxProfileFileSize else { throw SetupError("The profile is larger than 1 MB.") }
-    guard let text = String(data: data, encoding: .utf8) else {
-        throw SetupError("The profile isn’t a UTF-8 text file.")
-    }
     let base = url.deletingLastPathComponent()
-    var output: [String] = []
-    var files: [(source: URL, name: String)] = []
+    var files: [(name: String, data: Data)] = []
+    // Lowercase, because the disk usually ignores letter case.
     var usedNames: [String: URL] = [profileConfigName: URL(fileURLWithPath: "/dev/null"),
                                     sourceConfigName: URL(fileURLWithPath: "/dev/null")]
-    var inlineBlock: String?
-    var hasRemote = false
-    var needsCredentials = false
 
-    for rawLine in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
-        let line = rawLine.trimmingCharacters(in: .whitespaces)
-        if let block = inlineBlock {
-            output.append(rawLine)
-            if line.lowercased() == "</\(block)>" { inlineBlock = nil }
-            continue
-        }
-        if line.hasPrefix("<"), line.hasSuffix(">"), !line.hasPrefix("</"), line.count > 2 {
-            inlineBlock = String(line.dropFirst().dropLast()).lowercased()
-            output.append(rawLine)
-            continue
-        }
-        if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(";") {
-            output.append(rawLine)
-            continue
-        }
-        let directiveEnd = line.firstIndex(where: \.isWhitespace) ?? line.endIndex
-        let directive = line[..<directiveEnd].lowercased()
-        let argument = line[directiveEnd...].trimmingCharacters(in: .whitespaces)
-        if scriptDirectives.contains(directive) {
-            throw SetupError("The profile runs a program with “\(directive)”. SiteHop doesn’t import profiles that run programs.")
-        }
-        if directive == "remote" { hasRemote = true }
-        if directive == "auth-user-pass" {
-            // Gluetun supplies the credentials from its secret files.
-            needsCredentials = true
-            output.append("auth-user-pass")
-            continue
-        }
-        guard fileDirectives.contains(directive) else {
-            output.append(rawLine)
-            continue
-        }
-        let (path, rest) = try splitPathArgument(argument, directive: directive)
-        if path == "[inline]" {
-            output.append(rawLine)
-            continue
-        }
+    let config = try checkOpenVPNConfig(data) { directive, path in
         let source = (path.hasPrefix("/") ? URL(fileURLWithPath: path) : base.appendingPathComponent(path))
             .standardizedFileURL
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: source.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            throw SetupError("The profile needs “\(path)” for \(directive), but that file isn’t next to it.")
+        let missing = SetupError("The profile needs “\(path)” for \(directive), but that file isn’t next to it.")
+        guard FileManager.default.fileExists(atPath: source.path) else { throw missing }
+        guard isInside(source, root ?? base) else {
+            throw SetupError(root != nil ? "The profile refers to “\(path)”, which is outside the archive."
+                : "The profile refers to “\(path)”, which is outside its own folder. If you trust the profile, "
+                    + "put that file next to it and change the line to the file’s name.")
         }
-        if let root, !isInside(source, root) {
-            throw SetupError("The profile refers to “\(path)”, which is outside the archive.")
+        let real = source.resolvingSymlinksInPath()
+        let folder = (root ?? base).resolvingSymlinksInPath().standardizedFileURL.path
+        guard root != nil || !real.standardizedFileURL.path.dropFirst(folder.count).contains("/.") else {
+            throw SetupError("The profile refers to “\(path)”, which is a hidden file.")
+        }
+        let attributes = try FileManager.default.attributesOfItem(atPath: real.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular else { throw missing }
+        guard (attributes[.size] as? Int ?? .max) <= maxProfileFileSize else {
+            throw SetupError("\(source.lastPathComponent) is larger than 1 MB.")
+        }
+        let content = try Data(contentsOf: real)
+        guard isKeyMaterial(content, for: directive) else {
+            throw SetupError("The profile needs “\(path)” for \(directive), but that file isn’t a certificate or key of that kind.")
         }
         var name = safeFileName(source.lastPathComponent)
-        if let existing = usedNames[name], existing != source {
+        if let existing = usedNames[name.lowercased()], existing != source {
             var number = 2
-            while usedNames["\(number)-\(name)"] != nil { number += 1 }
+            while let other = usedNames["\(number)-\(name)".lowercased()], other != source { number += 1 }
             name = "\(number)-\(name)"
         }
-        if usedNames[name] == nil {
-            usedNames[name] = source
-            files.append((source, name))
+        if usedNames[name.lowercased()] == nil {
+            usedNames[name.lowercased()] = source
+            files.append((name, content))
         }
-        output.append("\(directive) \(containerProfilePath)/\(name)" + (rest.isEmpty ? "" : " " + rest))
+        return "\(containerProfilePath)/\(name)"
     }
-    if let inlineBlock { throw SetupError("The profile’s <\(inlineBlock)> block is never closed.") }
-    guard hasRemote else { throw SetupError("The profile has no remote server line.") }
-    return ConvertedProfile(config: output.joined(separator: "\n"), files: files, needsCredentials: needsCredentials)
+    guard config.hasRemote else { throw SetupError("The profile has no remote server line.") }
+    return ConvertedProfile(config: config.lines.joined(separator: "\n"), files: files, needsCredentials: config.needsCredentials)
+}
+
+/// An imported profile's config, checked again: an earlier version may have imported it with fewer checks.
+func storedConfig(_ profile: String) throws -> String {
+    let data = try Data(contentsOf: ProfileStore.configDirectory(for: profile).appendingPathComponent(sourceConfigName))
+    return try checkOpenVPNConfig(data) { directive, path in
+        let name = path.hasPrefix(containerProfilePath + "/") ? String(path.dropFirst(containerProfilePath.count + 1)) : ""
+        guard !name.isEmpty, name == safeFileName(name) else {
+            throw SetupError("The profile refers to “\(path)” for \(directive), which SiteHop didn’t import. Add the VPN again.")
+        }
+        return path
+    }.lines.joined(separator: "\n") + "\n"
+}
+
+/// Whether an unpacked archive holds more than a profile's archive may.
+private func isTooLarge(_ folder: URL) -> Bool {
+    var size: Int64 = 0
+    var entries = 0
+    let items = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+    while let item = items?.nextObject() as? URL {
+        entries += 1
+        size += Int64((try? item.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        if size > maxArchiveSize || entries > maxArchiveEntries { return true }
+    }
+    return false
 }
 
 /// An `.ovpn` file, or the profiles found in an unpacked `.zip`.
@@ -168,10 +143,15 @@ final class ProfileSource {
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         root = destination
-        let unpack = try runCommand("/usr/bin/ditto", ["-x", "-k", url.path, destination.path], timeout: 30)
-        guard unpack.status == 0 else {
+        do {
+            // The sizes zipinfo prints are the ones the zip claims, so what really comes out is measured too.
+            let unpack = try runCommand("/usr/bin/ditto", ["-x", "-k", url.path, destination.path], timeout: 30,
+                                        cancelled: { isTooLarge(destination) })
+            guard !isTooLarge(destination) else { throw CancellationError() }
+            guard unpack.status == 0 else { throw SetupError("The zip file can’t be unpacked.") }
+        } catch {
             try? FileManager.default.removeItem(at: destination)
-            throw SetupError("The zip file can’t be unpacked.")
+            throw error is CancellationError ? SetupError("The zip file is too large to be an OpenVPN profile.") : error
         }
 
         var found: [URL] = []
@@ -345,8 +325,8 @@ enum ProfileStore {
     static func cleanName(_ text: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " ._-"))
         var name = String(text.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })
-            .trimmingCharacters(in: .whitespaces)
-        while name.hasPrefix(".") { name.removeFirst() }
+        // A folder whose name starts with a dot is hidden, and SiteHop would no longer list the VPN.
+        name = String(name.drop { $0 == "." || $0.isWhitespace })
         name = String(name.prefix(60)).trimmingCharacters(in: .whitespaces)
         return name.isEmpty ? "Profile" : name
     }
@@ -418,9 +398,7 @@ enum ProfileStore {
             try manager.createDirectory(at: config, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try writePrivate(Data((profile.config + "\n").utf8), to: config.appendingPathComponent(sourceConfigName))
             for file in profile.files {
-                let data = try Data(contentsOf: file.source)
-                guard data.count <= maxProfileFileSize else { throw SetupError("\(file.source.lastPathComponent) is larger than 1 MB.") }
-                try writePrivate(data, to: config.appendingPathComponent(file.name))
+                try writePrivate(file.data, to: config.appendingPathComponent(file.name))
             }
             try writePrivate(Data((user.isEmpty ? "" : user + "\n").utf8), to: staging.appendingPathComponent("openvpn_user"))
             try writePrivate(Data((password.isEmpty ? "" : password + "\n").utf8), to: staging.appendingPathComponent("openvpn_password"))

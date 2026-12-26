@@ -491,7 +491,7 @@ func configFingerprint(_ config: String) -> String {
 @discardableResult
 func writeRuntimeConfig(profile: String, address: String? = nil) throws -> (fingerprint: String, server: PoolServer) {
     let folder = ProfileStore.configDirectory(for: profile)
-    let source = try String(contentsOf: folder.appendingPathComponent(sourceConfigName), encoding: .utf8)
+    let source = try storedConfig(profile)
     try Pool.refresh(profile)
     guard let server = try Pool.use(address, profile) else {
         throw SetupError("No server is ticked for “\(profile)”. Tick at least one in Settings → Advanced.", .noServerTicked)

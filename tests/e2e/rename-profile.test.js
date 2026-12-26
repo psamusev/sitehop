@@ -42,6 +42,14 @@ test('renaming to a name in use or an unknown profile fails and changes nothing'
   assert.match(space.run(['--list-profiles']).stdout, /Alpha/);
 });
 
+test('a new name never hides the VPN', (t) => {
+  const space = workspace(t);
+  importProfile(space, 'Alpha');
+  const result = space.run(['--rename-profile', 'Alpha', '. . .hidden']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(space.run(['--list-profiles']).stdout, /^\W*hidden/m);
+});
+
 test('a typed domain or a pasted link becomes the site', (t) => {
   const { run } = workspace(t);
   const cases = {
