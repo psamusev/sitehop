@@ -52,15 +52,38 @@ func parseDomains(_ text: String, allowEmpty: Bool = false) throws -> [String] {
 /// The site typed or pasted into "Add a site": a domain, or a link reduced to its host. "www." is kept, because the
 /// rule covers subdomains only below what is listed. Throws when no domain is left.
 func siteHost(_ text: String) throws -> String {
-    var site = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let range = site.range(of: "://") { site = String(site[range.upperBound...]) }
-    site = String(site.prefix { !"/?#".contains($0) })
-    if let at = site.lastIndex(of: "@") { site = String(site[site.index(after: at)...]) }
-    if let colon = site.firstIndex(of: ":") { site = String(site[..<colon]) }
-    guard let domain = try? parseDomains(site).first else {
+    guard let domain = try? parseDomains(hostPart(text)).first else {
         throw SetupError("“\(text)” isn’t a site. Type a domain such as example.com, paste a link, or type *.com for every .com site.")
     }
     return domain
+}
+
+/// What stands for the host in a link or a typed address.
+private func hostPart(_ text: String) -> String {
+    var site = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Only a scheme at the start: a link can hold another one, as in example.com/login?next=https://other.example.
+    if let range = site.range(of: "://"), !site[..<range.lowerBound].contains(where: { "/?#".contains($0) }) {
+        site = String(site[range.upperBound...])
+    }
+    site = String(site.prefix { !"/?#".contains($0) })
+    if let at = site.lastIndex(of: "@") { site = String(site[site.index(after: at)...]) }
+    if let colon = site.firstIndex(of: ":") { site = String(site[..<colon]) }
+    return site
+}
+
+/// The host to look up in the rules. Takes more than `siteHost`, because a browser opens more than can be listed: names
+/// with an underscore, and international names, which the browser gives the PAC in their ASCII form (`xn--…`).
+func lookupHost(_ text: String) throws -> String {
+    do { return try siteHost(text) } catch {
+        var address = URLComponents()
+        address.host = hostPart(text)
+        var host = (address.encodedHost ?? "").lowercased()
+        if host.hasSuffix(".") { host.removeLast() }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard host.utf8.count <= 253, labels.count >= 2, labels.allSatisfy({ $0.wholeMatch(of: /[a-z0-9_-]{1,63}/) != nil }),
+              labels.last?.contains(where: \.isLetter) == true else { throw error }
+        return host
+    }
 }
 
 /// The list with `old` changed to what `text` names, in the same place. `text` is read as in "Add a site", so a link

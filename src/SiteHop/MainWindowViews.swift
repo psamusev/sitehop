@@ -369,6 +369,7 @@ final class SiteCell: NSTableCellView {
     private var pendingRows: [SiteRow]?
     /// Set by Escape, so ending the edit keeps the site as it was.
     private var cancelling = false
+    private var lastEditSaved = true
 
     var editable = true {
         didSet {
@@ -540,6 +541,18 @@ final class SiteCell: NSTableCellView {
         cell.name.currentEditor()?.selectAll(nil)
     }
 
+    var isEditing: Bool { editingSite != nil }
+
+    /// Saves an edit under way, as clicking elsewhere does. Needed before anything that shows another VPN or stops
+    /// changes, because a button or the menu bar doesn't take the cursor out of the field. False when the text isn't a site.
+    @discardableResult
+    func saveEdit() -> Bool {
+        guard editingSite != nil else { return true }
+        lastEditSaved = true
+        if view.window?.makeFirstResponder(table) != true { finishEditing() }
+        return lastEditSaved
+    }
+
     /// Ends an edit and keeps the site as it was, such as when the list stops being editable.
     private func cancelEditing() {
         guard editingSite != nil else { return }
@@ -567,7 +580,8 @@ final class SiteCell: NSTableCellView {
         finishEditing()
     }
 
-    /// Saves what is typed, unless Escape ended the edit, then applies the rows that came in meanwhile.
+    /// Applies the rows that came in meanwhile, then saves what is typed, unless Escape ended the edit. In this order,
+    /// because those rows still have the old site.
     private func finishEditing() {
         guard let old = editingSite else { return }
         let cell = editingCell
@@ -578,10 +592,13 @@ final class SiteCell: NSTableCellView {
         cancelling = false
         cell?.isEditing = false
         cell?.name.stringValue = old
-        if save, onEdit?(old, text) != true { NSSound.beep() }
         if let pending = pendingRows {
             pendingRows = nil
             reload(pending)
+        }
+        if save, onEdit?(old, text) != true {
+            lastEditSaved = false
+            NSSound.beep()
         }
     }
 

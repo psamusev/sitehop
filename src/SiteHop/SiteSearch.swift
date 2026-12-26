@@ -19,7 +19,7 @@ struct SiteSearch: Equatable {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !typed.isEmpty else { return nil }
         // A zone such as *.com is a site to look for, not a host the browser could open.
-        let host = (try? siteHost(typed)).flatMap { isZone($0) ? nil : $0 }
+        let host = (try? lookupHost(typed)).flatMap { isZone($0) ? nil : $0 }
         let part = host ?? typed
         groups = profiles.compactMap { profile in
             let domains = profile.settings.domains.filter { domain in
