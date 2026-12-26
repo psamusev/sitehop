@@ -148,7 +148,7 @@ case "--which":
     // --which <host or link>: which profile the browser sends it through, and the profiles that list the same domain.
     do {
         guard arguments.count == 2 else { throw SetupError("Usage: --which <host or link>") }
-        let host = try siteHost(arguments[1])
+        let host = try lookupHost(arguments[1])
         guard !isZone(host) else { throw SetupError("\(host) is a whole zone. Give a host in it, such as example\(host.dropFirst()).") }
         let profiles = Settings.active()
         print(describeRoute(host, in: profiles))

@@ -44,6 +44,23 @@ test('--which names the rule, reads a link, and says which other VPNs list the s
   assert.equal(run(['--which', 'any.com']).stdout, 'any.com goes through “Alpha”, because of *.com.\n');
 });
 
+test('--which takes hosts that can be opened but not listed', (t) => {
+  const { run } = withProfiles(t, { Alpha: 'example.org\nxn--bcher-kva.example\n' });
+  const route = pacRouter(run(['--print-profiles-pac', ...blockSites]).stdout);
+  const cases = {
+    'my_host.example.org': ['my_host.example.org', 'example.org'],
+    'https://Bücher.example/x': ['xn--bcher-kva.example', null],
+    'www.bücher.example.': ['www.xn--bcher-kva.example', 'xn--bcher-kva.example'],
+  };
+  for (const [text, [host, rule]] of Object.entries(cases)) {
+    assert.equal(route(host), 'PROXY 127.0.0.1:8888', host);
+    const result = run(['--which', text]);
+    assert.equal(result.stdout, `${host} goes through “Alpha”${rule ? `, because of ${rule}` : ''}.\n`, result.stderr);
+  }
+  assert.match(run(['--which', 'my_host.example']).stdout, /^Not routed: my_host\.example/);
+  for (const text of ['my_host', 'a b_c.example', 'a_b..example', '1_2.3.4']) assert.equal(run(['--which', text]).status, 1, text);
+});
+
 test('--which needs a host', (t) => {
   const { run } = withProfiles(t, { Alpha: 'example.org\n' });
   for (const args of [['--which'], ['--which', 'not a site'], ['--which', 'exam']]) assert.equal(run(args).status, 1, args.join(' '));

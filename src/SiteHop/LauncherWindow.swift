@@ -662,6 +662,7 @@ let windowShownKey = "WindowShown"
             systemQuitUntil = Date().addingTimeInterval(15)
             dismissQuitQuestion()
         }
+        siteList.saveEdit()
         quitting = true
         EventLog.record(.quit)
         watchTimer?.invalidate()
@@ -861,6 +862,8 @@ let windowShownKey = "WindowShown"
 
     /// Shows a VPN's state, sites and Details in the window. Ends a search, which hides them.
     private func selectProfile(_ name: String?) {
+        // While its own VPN is still selected, so the edit doesn't end up in this one.
+        siteList.saveEdit()
         selectedName = name
         if let name { ProfileStore.selected = name }
         siteList.editable = name != nil && !busy
@@ -1733,7 +1736,16 @@ let windowShownKey = "WindowShown"
             let pool = Pool.load(run.name)
             let domains = run.settings.domains
             if pool.servers.first(where: { $0.address == pool.current })?.reachable(for: domains) == true, !quitting {
-                DispatchQueue.main.async { [weak self] in self?.beginLaunch() }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    // Nobody clicked now, so what is being typed may be half a name.
+                    guard !self.siteList.isEditing else {
+                        self.status.stringValue = "The sites are checked. Finish your edit, then open the browser."
+                        self.endMenuLaunchWithoutLaunching()
+                        return
+                    }
+                    self.beginLaunch()
+                }
             } else {
                 endMenuLaunchWithoutLaunching()
             }
@@ -2181,6 +2193,8 @@ let windowShownKey = "WindowShown"
     }
 
     private func setBusy(_ value: Bool) {
+        // Changes are refused while busy.
+        if value { siteList.saveEdit() }
         busy = value
         updateLaunchEnabled()
         siteList.editable = !value && selectedName != nil
@@ -2203,6 +2217,8 @@ let windowShownKey = "WindowShown"
 
     @objc private func beginLaunch() {
         guard !busy, dockerMissing == nil, !onHold, let browser = selectedBrowser else { return }
+        // The browser gets the sites as they are shown, so an edit under way counts. One that isn't a site stops the launch.
+        guard siteList.saveEdit() else { finish(status.stringValue); return }
         do {
             let active = Settings.active()
             guard !active.isEmpty else { throw SetupError("Add a site to a VPN first.") }

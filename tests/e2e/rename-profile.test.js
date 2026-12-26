@@ -59,6 +59,10 @@ test('a typed domain or a pasted link becomes the site', (t) => {
     'http://user:pass@video.example.org:8443/x': 'video.example.org',
     'example.com/watch': 'example.com',
     '  https://example.net  ': 'example.net',
+    'example.com/login?next=https://other.example/x': 'example.com',
+    'example.com?u=http://other.example': 'example.com',
+    'example.com#https://other.example': 'example.com',
+    'https://example.com/?next=https://other.example/x': 'example.com',
   };
   for (const [input, expected] of Object.entries(cases)) {
     const result = run(['--site-host', input]);
