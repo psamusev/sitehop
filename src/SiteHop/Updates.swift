@@ -90,6 +90,17 @@ func checkRelease(_ data: Data, current: String) throws -> ReleaseCheck {
                           notes: releaseNoteLines(object["body"] as? String ?? "")))
 }
 
+/// Shows an alert of its own on the next pass of the run loop. Shown from a block on the main queue, it would hold up every
+/// other one until it closes, and with them the checks, the VPNs' states and the switches.
+@MainActor func showAlert(_ alert: NSAlert, then answer: (@MainActor (NSApplication.ModalResponse) -> Void)? = nil) {
+    RunLoop.main.perform(inModes: [.common]) {
+        MainActor.assumeIsolated {
+            let response = alert.runModal()
+            answer?(response)
+        }
+    }
+}
+
 /// Looks for a newer release on GitHub and tells the user. Never downloads or installs anything. Main thread only.
 @MainActor final class Updates {
     static let shared = Updates()
@@ -179,13 +190,13 @@ func checkRelease(_ data: Data, current: String) throws -> ReleaseCheck {
             alert.informativeText = (["You have \(Updates.currentVersion)."] + release.notes).joined(separator: "\n")
             alert.addButton(withTitle: "Download…")
             alert.addButton(withTitle: "Later")
-            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.url) }
+            showAlert(alert) { if $0 == .alertFirstButtonReturn { NSWorkspace.shared.open(release.url) } }
             return
         case .success:
             alert.messageText = "SiteHop is up to date"
             alert.informativeText = "You have version \(Updates.currentVersion)."
         }
-        alert.runModal()
+        showAlert(alert)
     }
 
     /// Notes that a browser launched successfully, so the question about automatic checks is due the next time the user opens the menu or window.
@@ -209,7 +220,7 @@ func checkRelease(_ data: Data, current: String) throws -> ReleaseCheck {
         alert.informativeText = "SiteHop would ask GitHub for the latest release when it starts and then once a day at most. GitHub sees your IP address and the request itself: SiteHop’s name and version and your system’s standard request headers. SiteHop sends no identifiers, profiles or domains, and never downloads or installs anything. You can change this any time in SiteHop’s Settings."
         alert.addButton(withTitle: "Check Automatically")
         alert.addButton(withTitle: "Don’t Check")
-        let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+        let answer: @MainActor (NSApplication.ModalResponse) -> Void = { [weak self] response in
             self?.asking = false
             self?.automatic = response == .alertFirstButtonReturn
         }
@@ -217,7 +228,7 @@ func checkRelease(_ data: Data, current: String) throws -> ReleaseCheck {
             alert.beginSheetModal(for: window, completionHandler: answer)
         } else {
             NSApp.activate(ignoringOtherApps: true)
-            answer(alert.runModal())
+            showAlert(alert, then: answer)
         }
     }
 
