@@ -24,9 +24,9 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 
 - The browser keeps SiteHop's rules after SiteHop quits, crashes or is force-quit. It now gets the rules themselves when it starts, instead of loading them from SiteHop, and no longer loses them after a network change.
 - Adding a site no longer checks the sites that already have results again, also when the new site makes SiteHop switch servers. A server that has just passed a switch or **Test All Servers** isn't checked a second time.
+- Adding a link that holds another link, such as `example.com/login?next=https://other.example`, adds the first site instead of the second.
 - A site whose home page answers 404, as file and API hosts often do, no longer counts as failing. One that answers with an error such as 403 on every server tried shows **?** instead of ✗, and no longer keeps servers from passing or makes SiteHop switch again.
 - Server results are no longer lost when the app and a command-line tool store them at the same moment.
-- Adding a link that holds another link, such as `example.com/login?next=https://other.example`, adds the first site instead of the second.
 
 ## [1.0.0] - 2026-12-11
 
