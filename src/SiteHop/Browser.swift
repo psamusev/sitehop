@@ -96,6 +96,75 @@ struct Browser: Equatable {
         case .separate:
             arguments = ["--user-data-dir=\(dataDirectory.path)", "--no-first-run", "--no-default-browser-check"]
         }
-        return arguments + ["--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,\(Data(pac.utf8).base64EncodedString())"]
+        return arguments + [rulesArgument + Data(pac.utf8).base64EncodedString()]
     }
+
+    /// What a running instance of this browser got from SiteHop, also from an earlier session, going by the arguments it was
+    /// started with. Nil when it has no rules of SiteHop, or belongs to another data folder.
+    func launched(with arguments: [String]) -> LaunchedRules? {
+        guard let rules = launchedRules(arguments) else { return nil }
+        let folders = arguments.filter { $0.hasPrefix("--user-data-dir=") }
+        if folders.isEmpty { return LaunchedRules(mode: .usual, routes: rules.routes, blocking: rules.blocking) }
+        guard folders == ["--user-data-dir=\(dataDirectory.path)"] else { return nil }
+        return LaunchedRules(mode: .separate, routes: rules.routes, blocking: rules.blocking)
+    }
+
+    /// A running browser that has SiteHop's rules, the one chosen in Settings first.
+    static func runningWithRules() -> (browser: Browser, app: NSRunningApplication, rules: LaunchedRules)? {
+        let chosen = UserDefaults.standard.string(forKey: browserKey)
+        for browser in known.filter({ $0.id == chosen }) + known.filter({ $0.id != chosen }) {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: browser.id) where !app.isTerminated {
+                guard let rules = browser.launched(with: processArguments(app.processIdentifier)) else { continue }
+                // Nothing in the usual profile says which SiteHop opened it. One with a data folder of its own, as in the
+                // tests, leaves it to the real one.
+                if rules.mode == .separate || !ProfileStore.hasOwnDataDirectory { return (browser, app, rules) }
+            }
+            // The separate profile is only ever started by SiteHop, so without readable rules it has those of another version.
+            if let app = browser.runningSeparate() { return (browser, app, LaunchedRules(mode: .separate, routes: nil, blocking: nil)) }
+        }
+        return nil
+    }
+}
+
+/// The rules a browser was started with.
+struct LaunchedRules: Equatable {
+    let mode: BrowserMode
+    /// Nil when another version of SiteHop wrote them in a form this one doesn't know.
+    let routes: [Route]?
+    let blocking: Bool?
+}
+
+private let rulesArgument = "--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,"
+
+/// The routes in a browser's arguments, and whether they block sites without a VPN. Nil when there is no script of SiteHop;
+/// both parts are nil when it is one that this version wouldn't write.
+private func launchedRules(_ arguments: [String]) -> (routes: [Route]?, blocking: Bool?)? {
+    guard let argument = arguments.first(where: { $0.hasPrefix(rulesArgument) }),
+          let data = Data(base64Encoded: String(argument.dropFirst(rulesArgument.count))) else { return nil }
+    let pac = String(decoding: data, as: UTF8.self)
+    let start = "  var rules = "
+    guard pac.contains("PROXY 127.0.0.1:"), let line = pac.split(separator: "\n").first(where: { $0.hasPrefix(start) }) else { return nil }
+    guard let rules = try? JSONDecoder().decode([[String]].self, from: Data(line.dropFirst(start.count).dropLast().utf8)) else { return (nil, nil) }
+    let routes = rules.compactMap { rule -> Route? in
+        guard rule.count == 2, let port = Int(rule[1]) else { return nil }
+        // Only a zone has a single label.
+        return Route(domain: rule[0].contains(".") ? rule[0] : "*." + rule[0], port: port)
+    }
+    // The same routes must give the same script, or the browser may do something else with them.
+    guard let blocking = [true, false].first(where: { (try? makePAC(routes: routes, blocking: $0)) == pac }) else { return (nil, nil) }
+    return (routes, blocking)
+}
+
+/// The arguments a process of this user was started with; empty when it is gone or can't be read.
+func processArguments(_ pid: pid_t) -> [String] {
+    var name = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard sysctl(&name, 3, nil, &size, nil, 0) == 0, size > 0 else { return [] }
+    var buffer = [UInt8](repeating: 0, count: size)
+    guard sysctl(&name, 3, &buffer, &size, nil, 0) == 0, size > 4 else { return [] }
+    // The number of arguments, the program's path, padding, then the arguments and the environment, each ending in a zero.
+    let count = Int(buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+    let strings = buffer[4..<size].drop { $0 != 0 }.drop { $0 == 0 }
+    return strings.split(separator: 0, maxSplits: max(count, 0), omittingEmptySubsequences: false).prefix(max(count, 0))
+        .map { String(decoding: $0, as: UTF8.self) }
 }

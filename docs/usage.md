@@ -89,7 +89,7 @@ The window opens the first time you start SiteHop. After that SiteHop starts in 
 
 **Quit SiteHop** (or **⌘Q** while the window is in front) disconnects the VPNs. Keep SiteHop running while you browse: once it quits, the sites on its lists open over your normal connection in a browser it opened, or don't load if you [block them](#settings). So if that browser is still open, SiteHop asks about it first:
 
-- **Your usual profile:** **Relaunch *browser*** (the default) opens it again with your tabs and without the rules. **Quit *browser*** closes it. **Leave It Running** keeps it as it is, with the rules, until you relaunch it yourself.
+- **Your usual profile:** **Relaunch *browser*** (the default) opens it again with your tabs and without the rules. **Quit *browser*** closes it. **Leave It Running** keeps it as it is, with the rules, until you relaunch it yourself. When you open SiteHop again, it recognises that browser, and the sites go through the VPNs in it again.
 - **A separate SiteHop profile:** **Quit Both** (the default) closes it; its logins stay for the next time. **Leave It Running** keeps it open.
 
 Logging out, restarting or shutting down your Mac asks nothing.
@@ -127,6 +127,8 @@ SiteHop has no account, analytics or tracking, and sends nothing to its author. 
 - **Your system's DNS**, to find your provider's servers.
 - **Docker Hub**, to download the tunnel software the first time.
 - **GitHub**, only to check for updates. GitHub sees your IP address and SiteHop's version; nothing else is sent.
+
+**Video calls can show your own address.** Browsers send [WebRTC](https://en.wikipedia.org/wiki/WebRTC) traffic, used for calls and some live video, around the rules, because an HTTP proxy can't carry it. So a site that uses WebRTC, or only asks the browser for it, can see your own address even while its VPN is on. The pages themselves still go through the VPN. If that matters to you, set the browser to keep WebRTC to the proxy: Brave has **WebRTC IP handling policy** in its privacy settings, and for other browsers there are extensions that do it. Calls may stop working in every site then.
 
 Other programs on your Mac can see the sites on your lists in the browser's launch arguments while it runs.
 

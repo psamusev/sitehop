@@ -129,6 +129,8 @@ let windowShownKey = "WindowShown"
     private var launchedFromMenu = false
     /// True while the question about the browser is open at quit.
     private var askingAboutQuit = false
+    /// Set when the user chose Leave It Running, so the quit doesn't ask again.
+    private var leavesBrowser = false
     /// Set for a few seconds when macOS announces a logout, restart or shutdown, so the quit that follows is not
     /// the user's. It lapses by itself in case the power-off never goes on.
     private var systemQuitUntil: Date?
@@ -193,19 +195,16 @@ let windowShownKey = "WindowShown"
             }
         }
         EventLog.record(.started)
+        // Before a VPN gets a port, so that it isn't one the browser still uses for another VPN.
+        adoptBrowser()
         Settings.ensure()
         reloadProfiles()
         selectProfile(ProfileStore.selected)
         statusMenu = StatusMenu(launcher: self)
         var needsWindow = false
-        if let browser = Browser.installed().first(where: { $0.runningSeparate() != nil }), let leftover = browser.runningSeparate() {
-            // It still has the rules of an earlier session, which may be older than the saved lists.
-            observedApp = leftover
-            observedBrowser = browser
-            observedMode = .separate
-            needsWindow = true
-        }
         updateBrowserTexts()
+        // A browser left running may have older rules than the saved lists; the window says so.
+        if observedApp != nil, !launch.isHidden { needsWindow = true }
         let notices = Storage.listen { [weak self] message in DispatchQueue.main.async { self?.status.stringValue = message } }
         // Keep what the status already says, such as a browser that was replaced.
         if !notices.isEmpty {
@@ -555,7 +554,7 @@ let windowShownKey = "WindowShown"
                 let alert = NSAlert()
                 alert.messageText = "Diagnostics copied"
                 alert.informativeText = "Paste them into your bug report. They say how SiteHop, Docker and your VPNs are doing, without passwords, VPN names, site names or server addresses."
-                alert.runModal()
+                showAlert(alert)
             }
         }
     }
@@ -652,7 +651,8 @@ let windowShownKey = "WindowShown"
             if fromSystem { shortenWaitForSystemQuit() }
             return .terminateLater
         }
-        let browserRunning = observedApp.map { !$0.isTerminated } == true && observedBrowser != nil
+        adoptBrowser()
+        let browserRunning = observedApp.map { !$0.isTerminated } == true && observedBrowser != nil && !leavesBrowser
         let plan = quitPlan(systemQuit: fromSystem, browserRunning: browserRunning)
         if plan == .askAboutBrowser, let app = observedApp, let browser = observedBrowser {
             askAboutBrowser(app, browser, mode: observedMode ?? .usual)
@@ -698,7 +698,7 @@ let windowShownKey = "WindowShown"
         let sites = launchedBlocking.map { $0 ? "the listed sites stop loading" : "the listed sites open over your normal connection" }
             ?? "the listed sites no longer go through a VPN"
         let leave = { [weak self] in
-            self?.observedApp = nil
+            self?.leavesBrowser = true
             self?.terminateUnlessSystemQuit()
         }
         switch mode {
@@ -2098,6 +2098,19 @@ let windowShownKey = "WindowShown"
     /// Whether the running browser's rules differ from the choice in Settings about listed sites whose VPN is off.
     private var blockingChanged: Bool { launchedBlocking.map { $0 != blocksSitesWithoutVPN } ?? false }
 
+    /// Finds a browser that has SiteHop's rules but wasn't started in this session: one left running at the last quit or a
+    /// crash, or one that restarted itself, for example to update. From then on it is treated like one opened here.
+    private func adoptBrowser() {
+        guard !busy, observedApp?.isTerminated != false, let found = Browser.runningWithRules() else { return }
+        observedApp = found.app
+        observedBrowser = found.browser
+        observedMode = found.rules.mode
+        launchedRoutes = found.rules.routes
+        launchedBlocking = found.rules.blocking
+        // Its rules may still name the port of a VPN that was removed, which a new VPN must not get.
+        Settings.reservedPorts.formUnion((found.rules.routes ?? []).map(\.port))
+    }
+
     /// The browser or the way to open it changed in Settings, or a browser was installed or removed.
     @objc func browserChoiceChanged() {
         updateBrowserTexts()
@@ -2108,6 +2121,7 @@ let windowShownKey = "WindowShown"
     /// when it has old ones, nothing when everything is current, and a note when no supported browser is installed.
     private func updateBrowserTexts() {
         replaceUninstalledBrowser()
+        adoptBrowser()
         let mode = selectedMode
         guard let browser = selectedBrowser else {
             noBrowser.isHidden = false

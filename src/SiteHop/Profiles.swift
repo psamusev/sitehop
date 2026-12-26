@@ -194,6 +194,9 @@ final class ProfileSource {
 }
 
 enum ProfileStore {
+    /// Whether `SITEHOP_DATA_DIR` replaces the usual data folder.
+    static var hasOwnDataDirectory: Bool { ProcessInfo.processInfo.environment["SITEHOP_DATA_DIR"]?.isEmpty == false }
+
     static var dataDirectory: URL {
         if let path = ProcessInfo.processInfo.environment["SITEHOP_DATA_DIR"], !path.isEmpty {
             return URL(fileURLWithPath: path, isDirectory: true)
