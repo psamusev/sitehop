@@ -25,6 +25,13 @@ All notable changes to SiteHop are listed here. The format follows [Keep a Chang
 - The browser keeps SiteHop's rules after SiteHop quits, crashes or is force-quit. It now gets the rules themselves when it starts, instead of loading them from SiteHop, and no longer loses them after a network change.
 - Adding a site no longer checks the sites that already have results again, also when the new site makes SiteHop switch servers. A server that has just passed a switch or **Test All Servers** isn't checked a second time.
 - A site whose home page answers 404, as file and API hosts often do, no longer counts as failing. One that answers with an error such as 403 on every server tried shows **?** instead of ✗, and no longer keeps servers from passing or makes SiteHop switch again.
+- A VPN whose server stops working moves to another ticked server when it reconnects, instead of trying the same one again and again. Servers are marked as failed only once another one connects.
+- When Docker stops during a server test, the test ends and no server is marked as failed, unticked or removed for it.
+- "Docker isn't running" goes away by itself once Docker is back, also with engines that have no app.
+- Changing a server's tick during a test no longer leaves the VPN stuck on "testing servers…", and a tick always changes the server it is next to.
+- **Test All Servers** leaves the tick of a server that it couldn't test.
+- Quitting right after a VPN stopped waits until its container is gone.
+- Quitting or stopping a VPN no longer waits up to 2 minutes for Docker to answer.
 - Server results are no longer lost when the app and a command-line tool store them at the same moment.
 - Renaming a VPN to a name that starts with dots and spaces no longer hides it.
 

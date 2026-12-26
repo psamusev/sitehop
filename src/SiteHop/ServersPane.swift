@@ -102,7 +102,10 @@ import AppKit
     }
 
     func setTesting(_ testing: Bool) {
+        let changed = testing != self.testing
         self.testing = testing
+        // The table alone being disabled leaves its checkboxes clickable.
+        if changed { table.reloadData() }
         if !testing { testedAddresses = [] }
         testAll.isEnabled = !testing && launcher?.dockerMissing == nil
         testAll.toolTip = launcher?.dockerMissing == nil ? nil : "Needs a Docker engine with its command line tool."
@@ -133,10 +136,14 @@ import AppKit
     }
 
     @objc private func toggle(_ sender: NSButton) {
-        let row = sender.tag
-        guard pool.servers.indices.contains(row) else { return }
-        let enabled = sender.state == .on
-        try? Pool.update(profile) { $0.servers[row].enabled = enabled }
+        guard !testing, pool.servers.indices.contains(sender.tag) else { reload(); return }
+        // The stored list may have changed since this one was shown, so the server is found by its address.
+        let (server, enabled) = (pool.servers[sender.tag], sender.state == .on)
+        try? Pool.update(profile) { pool in
+            for index in pool.servers.indices where pool.servers[index].host == server.host && pool.servers[index].address == server.address {
+                pool.servers[index].enabled = enabled
+            }
+        }
         reload()
         launcher?.serversChanged(profile: profile)
     }
@@ -150,6 +157,7 @@ import AppKit
             let box = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggle(_:)))
             box.state = server.enabled ? .on : .off
             box.tag = row
+            box.isEnabled = !testing
             return box
         case "server":
             let label = NSTextField(labelWithString: server.address + (server.address == pool.current ? "  ● in use" : ""))

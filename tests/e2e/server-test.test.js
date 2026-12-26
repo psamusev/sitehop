@@ -13,20 +13,27 @@ import { executable, workspace, write } from './helpers.js';
 const project = `sitehop-alpha-${createHash('sha256').update('Alpha').digest('hex').slice(0, 6)}`;
 const testProject = `${project}-test-1`;
 
-/** A profile Alpha with three servers and a fake docker, on which 10.0.0.1 never connects. `block` makes `up` wait. */
+/** A profile Alpha with three servers and a fake docker, on which the servers in `dead` never connect, at first 10.0.0.1.
+ * `block` makes `up` wait. The engine is gone while the file `down` exists; `up` on the server in `last` makes it go. */
 function setUp(t) {
   const { work, data } = workspace(t);
   const docker = path.join(work, 'docker');
   const log = path.join(work, 'docker.log');
   const block = path.join(work, 'block');
+  const [dead, down, last, refused] = ['dead', 'down', 'last', 'refused'].map((name) => path.join(work, name));
+  write(dead, '10.0.0.1\n');
   write(docker, `#!/bin/sh
+if [ -e '${down}' ]; then echo "Cannot connect to the Docker daemon"; exit 1; fi
 case "$*" in
   *"up --help"*) echo "--wait-timeout" ;;
+  *" logs "*) if [ -e '${refused}' ]; then echo "AUTH: Received control message: AUTH_FAILED"; fi ;;
   *" up -d "*)
     config="$SITEHOP_PROFILE_DIR/\${SITEHOP_CONFIG_NAME:-profile.conf}"
     echo "up $3 $SITEHOP_PORT \${SITEHOP_CONFIG_NAME:-profile.conf} $(stat -f %Lp "$config") $(sed -n 's/^remote //p' "$config")" >> '${log}'
     while [ -e '${block}' ]; do sleep 0.1; done
-    if grep -q '^remote 10.0.0.1 ' "$config"; then echo unhealthy; exit 1; fi ;;
+    server=$(sed -n 's/^remote \\([^ ]*\\).*/\\1/p' "$config")
+    if [ -e '${last}' ] && [ "$(cat '${last}')" = "$server" ]; then touch '${down}'; echo "error during connect: EOF"; exit 1; fi
+    if grep -qx "$server" '${dead}'; then echo unhealthy; exit 1; fi ;;
   *" down "*) echo "down $3" >> '${log}' ;;
   *" port gluetun "*) echo "127.0.0.1:$SITEHOP_PORT" ;;
   "compose ls"*) echo '[{"Name":"${project}"},{"Name":"${testProject}"}]' ;;
@@ -51,7 +58,8 @@ esac
   run(['--set-domains', 'Alpha'], '*.com\n');
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : []);
   return {
-    run, start, calls, block,
+    run, start, calls, block, dead, down, last, refused,
+    attempt: (args) => spawnSync(executable, args, { input: '', encoding: 'utf8', env }),
     forget: () => fs.rmSync(log, { force: true }),
     config: path.join(data, 'profiles', 'Alpha', 'openvpn'),
     current: () => run(['--servers', 'Alpha']).split('\n').find((line) => line.startsWith('*')),
@@ -141,3 +149,64 @@ test('a cleanup leaves a running test alone and removes what a crashed one left'
   assert.deepEqual(calls(), [`down ${testProject}`]);
   assert.equal(fs.existsSync(path.join(config, '.sitehop-test-1.conf')), false);
 });
+
+/** The servers `up` was called for, in order. */
+const tried = (calls) => calls().map((line) => line.split(' ')).filter((call) => call[0] === 'up').map((call) => call[5]);
+
+test('a tunnel whose server no longer connects moves to the next one', (t) => {
+  const { run, calls, current, forget } = setUp(t);
+  run(['--print-runtime-config', 'Alpha', '10.0.0.1']);
+  forget();
+  run(['--check-backend', 'Alpha']);
+  assert.deepEqual(tried(calls), ['10.0.0.1', '10.0.0.2']);
+  assert.match(current(), /10\.0\.0\.2/);
+  assert.match(run(['--servers', 'Alpha']), /10\.0\.0\.1 .*(tunnel|start|healthy)/);
+  // The failed one isn't tried again.
+  forget();
+  run(['--check-backend', 'Alpha']);
+  assert.deepEqual(tried(calls), ['10.0.0.2']);
+});
+
+test('no server is blamed when none connects', (t) => {
+  const { run, attempt, calls, dead, forget } = setUp(t);
+  run(['--print-runtime-config', 'Alpha', '10.0.0.2']);
+  const before = run(['--servers', 'Alpha']);
+  write(dead, '10.0.0.1\n10.0.0.2\n10.0.0.3\n');
+  forget();
+  const result = attempt(['--check-backend', 'Alpha']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /None of the 3 servers tried connects/);
+  assert.deepEqual(tried(calls), ['10.0.0.2', '10.0.0.1', '10.0.0.3']);
+  assert.equal(run(['--servers', 'Alpha']), before);
+});
+
+test('a refused login is not tried on other servers', (t) => {
+  const { run, attempt, calls, refused, forget } = setUp(t);
+  run(['--print-runtime-config', 'Alpha', '10.0.0.1']);
+  const before = run(['--servers', 'Alpha']);
+  write(refused, '');
+  forget();
+  assert.equal(attempt(['--check-backend', 'Alpha']).status, 1);
+  assert.deepEqual(tried(calls), ['10.0.0.1']);
+  assert.equal(run(['--servers', 'Alpha']), before);
+});
+
+for (const atOnce of ['1', '2']) {
+  test(`an engine that stops during a test blames no server and changes no tick (${atOnce} at once)`, (t) => {
+    const { run, attempt, calls, dead, down, last, forget } = setUp(t);
+    run(['--print-runtime-config', 'Alpha', '10.0.0.1']);
+    const before = run(['--servers', 'Alpha']).split('\n').filter((line) => !line.includes('10.0.0.1'));
+    write(dead, '');
+    write(last, '10.0.0.2');
+    forget();
+    const result = attempt(['--test-servers', 'Alpha', '-ServersTestedAtOnce', atOnce]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /ended early.*Docker engine/);
+    assert.doesNotMatch(result.stdout, /failed/);
+    if (atOnce === '1') assert.deepEqual(tried(calls), ['10.0.0.1', '10.0.0.2']);
+    fs.rmSync(down);
+    const after = run(['--servers', 'Alpha']).split('\n');
+    assert.equal(after.filter((line) => line.includes('[x]')).length, 3, after.join('\n'));
+    assert.ok(after.includes(before.find((line) => line.includes('10.0.0.2'))), after.join('\n'));
+  });
+}

@@ -125,6 +125,14 @@ func serverAfterTest(_ pool: ServerPool, passed: String?, before: String?, domai
     return pool.servers.first { $0.address == before && $0.enabled && $0.reachable(for: domains) == true }?.address ?? passed
 }
 
+/// The server to try after the tunnel didn't start on the `failed` ones, best first; nil when enough have been tried. Those
+/// that failed an earlier start come last, so a long list gets its turn while nothing connects.
+func serverAfterFailedStart(_ pool: ServerPool, failed: [String], earlier: Set<String>, domains: [String]) -> PoolServer? {
+    guard failed.count <= serversTriedPerSwitch else { return nil }
+    let left = Pool.alternatives(pool, domains: domains).filter { !failed.contains($0.address) }
+    return left.first { !earlier.contains($0.address) } ?? left.first
+}
+
 /// The servers a switch tries, best first: the ticked ones other than the current, at most `serversTriedPerSwitch`.
 /// With `.recentPasses`, equally ranked servers that need fewer sites checked come first.
 func switchCandidates(_ pool: ServerPool, domains: [String], reusing: ReusedResults = .none) -> [PoolServer] {

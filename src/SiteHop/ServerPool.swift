@@ -201,22 +201,35 @@ struct ServerPool: Codable {
         for domain in unclear { servers[index].results[domain]?.unclear = true }
     }
 
+    /// Stores that the tunnel didn't start on a server. One that DNS doesn't list either has most likely been retired,
+    /// so it goes.
+    mutating func recordNoConnection(_ address: String, _ reason: String?) {
+        guard let index = servers.firstIndex(where: { $0.address == address }) else { return }
+        servers[index].checkedAt = Date()
+        servers[index].error = reason
+        if !servers[index].inDNS { servers.remove(at: index) }
+    }
+
     /// Marks the sites that refuse every server tried as unclear: switching can't help them, and no server is to blame.
     /// A site that opens on any server isn't unclear, because then the servers that it refuses are blocked.
     /// "Every server tried" is every ticked one, or as many as a switch covers. An unclear site stays so until a server
-    /// opens it, so a new server in the list doesn't start the search again.
-    mutating func settleUnclearSites() {
+    /// opens it, so a new server in the list doesn't start the search again. Older failures without a status don't count as
+    /// tried: SiteHop 1.0.0 stored refusals that way.
+    mutating func settleUnclearSites(now: Date = Date()) {
         for domain in Set(servers.flatMap(\.results.keys)) {
-            let results = servers.compactMap { $0.results[domain] }
+            let says = { (result: DomainResult) in
+                result.ok || result.refused != nil || now.timeIntervalSince(result.at) <= recentResultLifetime
+            }
+            let results = servers.compactMap { $0.results[domain] }.filter(says)
             let unclear: Bool
             if results.contains(where: \.ok) {
                 unclear = false
             } else if results.contains(where: \.isUnclear) {
                 unclear = true
             } else {
-                let tried = { (server: PoolServer) in server.results[domain] != nil || server.error != nil }
+                let tried = { (server: PoolServer) in server.results[domain].map(says) == true || server.error != nil }
                 let triedEnough = servers.filter(tried).count > serversTriedPerSwitch || servers.filter(\.enabled).allSatisfy(tried)
-                unclear = triedEnough && results.allSatisfy { $0.refused != nil }
+                unclear = triedEnough && !results.isEmpty && results.allSatisfy { $0.refused != nil }
             }
             for index in servers.indices where servers[index].results[domain]?.refused != nil {
                 servers[index].results[domain]?.unclear = unclear ? true : nil

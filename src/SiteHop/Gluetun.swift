@@ -72,16 +72,81 @@ enum TunnelLock {
 /// `progress` hears about slow steps, such as the first download of the tunnel image, from the calling thread.
 /// The outcome goes to the event log.
 func startGluetun(profile: String, address: String? = nil, openEngineApp: Bool = false,
-                  progress: ((String) -> Void)? = nil) throws {
+                  progress: ((String) -> Void)? = nil, cancelled: (() -> Bool)? = nil) throws {
     do {
         try TunnelLock.hold(profile) {
-            try startGluetunLocked(profile: profile, address: address, openEngineApp: openEngineApp, progress: progress)
+            // Another start or a stop may have come while this one waited for the lock.
+            if cancelled?() == true { throw CancellationError() }
+            try startGluetunLocked(profile: profile, address: address, openEngineApp: openEngineApp, progress: progress,
+                                   cancelled: cancelled)
         }
+    } catch let error as CancellationError {
+        throw error
     } catch {
         EventLog.record(.connectFailed, profile: profile, server: Pool.load(profile).currentNumber, code: EventCode(error))
         throw error
     }
     EventLog.record(.connected, profile: profile, server: Pool.load(profile).currentNumber)
+}
+
+/// The servers that failed the starts of a tunnel since it last connected, by profile.
+private enum FailedStarts {
+    private static let lock = NSLock()
+    /// Read and changed only while holding lock.
+    nonisolated(unsafe) private static var addresses: [String: Set<String>] = [:]
+    static func get(_ profile: String) -> Set<String> { lock.withLock { addresses[profile] ?? [] } }
+    static func set(_ profile: String, _ failed: Set<String>) { lock.withLock { addresses[profile] = failed } }
+}
+
+/// Starts the profile's tunnel on its server and, when that one doesn't connect, on the next best ticked ones. The servers
+/// that didn't connect are marked as failed only once another did: when none does, the network or the provider is more
+/// likely to blame, so the tunnel's server and all results stay. A refused login would be refused everywhere, so it ends
+/// the search. Blocking.
+func startTunnel(profile: String, openEngineApp: Bool = false, progress: ((String) -> Void)? = nil,
+                 cancelled: (() -> Bool)? = nil) throws {
+    var failed: [(address: String, reason: String)] = []
+    var next: String?
+    while true {
+        do {
+            try startGluetun(profile: profile, address: next, openEngineApp: openEngineApp, progress: progress, cancelled: cancelled)
+            break
+        } catch let error as SetupError where error.code == .unhealthy {
+            let pool = Pool.load(profile)
+            guard let address = pool.current else { throw error }
+            failed.append((address, error.message))
+            let candidate = tunnelLoginRefused(profile) ? nil
+                : serverAfterFailedStart(pool, failed: failed.map(\.address), earlier: FailedStarts.get(profile),
+                                         domains: Settings.load(profile).domains)
+            guard let candidate else {
+                _ = try? Pool.use(failed[0].address, profile)
+                FailedStarts.set(profile, FailedStarts.get(profile).union(failed.map(\.address)))
+                guard failed.count > 1 else { throw error }
+                throw SetupError("None of the \(failed.count) servers tried connects. \(failed[0].reason)", .unhealthy)
+            }
+            progress?("Server \(address) doesn’t connect. Trying \(candidate.address)…")
+            next = candidate.address
+        } catch {
+            if let first = failed.first { _ = try? Pool.use(first.address, profile) }
+            throw error
+        }
+    }
+    FailedStarts.set(profile, [])
+    guard !failed.isEmpty else { return }
+    try? Pool.update(profile) { pool in
+        for (address, reason) in failed { pool.recordNoConnection(address, reason) }
+    }
+}
+
+/// Whether the VPN provider refused the username and password, as far as the tunnel's container says.
+private func tunnelLoginRefused(_ profile: String) -> Bool {
+    guard let (compose, environment) = try? composeArguments(profile: profile) else { return false }
+    return loginWasRefused(compose, environment)
+}
+
+/// The same for the container of any Compose project.
+func loginWasRefused(_ compose: [String], _ environment: [String: String]) -> Bool {
+    let logs = try? dockerCommand(compose + ["logs", "--tail", "300", gluetunService], timeout: 10, environment: environment)
+    return logs?.output.contains("AUTH_FAILED") == true
 }
 
 /// Throws when the profile's settings or the docker command can't be used.
@@ -93,16 +158,23 @@ func requireUsableTunnelSetup(_ profile: String) throws {
     }
 }
 
-func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?) throws {
+func startGluetunLocked(profile: String, address: String?, openEngineApp: Bool, progress: ((String) -> Void)?,
+                        cancelled: (() -> Bool)?) throws {
     try requireUsableTunnelSetup(profile)
     var (compose, environment) = try composeArguments(profile: profile)
-    try waitForDockerEngine(openApp: openEngineApp)
-    try ensureTunnelImage(compose: compose, environment: environment, progress: progress)
+    try waitForDockerEngine(openApp: openEngineApp, cancelled: cancelled)
+    try ensureTunnelImage(compose: compose, environment: environment, progress: progress, cancelled: cancelled)
     let port = Settings.load(profile).port
 
     // A running container is kept only when its label shows it started with this exact config.
     environment["SITEHOP_CONFIG_FINGERPRINT"] = try writeRuntimeConfig(profile: profile, address: address).fingerprint
-    try composeUp(compose, environment, port: port)
+    try composeUp(compose, environment, port: port, cancelled: cancelled)
+}
+
+/// Throws when the engine is gone. With it every server and site fails, so this comes before blaming one of them. Asks
+/// twice, because a busy engine can be slow to answer.
+func requireRunningEngine() throws {
+    guard dockerEngineAnswers() || dockerEngineAnswers() else { throw SetupError("The Docker engine stopped.", .engineStopped) }
 }
 
 /// Starts a tunnel's container, waits until it is healthy and checks that its proxy is published on the loopback port.
@@ -116,11 +188,13 @@ func composeUp(_ compose: [String], _ environment: [String: String], port: Int, 
         if up.output.contains("is not a docker command") || up.output.contains("unknown command") {
             throw SetupError(composeMissingMessage, .composeMissing)
         }
+        try requireRunningEngine()
         let detail = up.output.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
         throw SetupError("Gluetun did not become healthy. \(detail)", .unhealthy)
     }
     let published = try dockerCommand(compose + ["port", gluetunService, "8888"], timeout: 8, environment: environment)
     guard published.status == 0, published.output.trimmingCharacters(in: .whitespacesAndNewlines) == "127.0.0.1:\(port)" else {
+        try requireRunningEngine()
         throw SetupError("Gluetun’s local proxy is unavailable at 127.0.0.1:\(port).", .proxyUnavailable)
     }
 }
@@ -260,7 +334,8 @@ func stopGluetunLocked(profile: String) throws {
     }
 }
 
-/// Ticks exactly the servers that loaded every domain, when at least one did. Returns how many passed.
+/// Ticks the servers that loaded every domain and unticks those that didn't, when at least one did. A server without a
+/// result, such as one that DNS listed only during the test, keeps its tick. Returns how many passed.
 @discardableResult
 func tickReachableServers(profile: String, domains: [String]) throws -> Int {
     var passed = 0
@@ -268,7 +343,7 @@ func tickReachableServers(profile: String, domains: [String]) throws -> Int {
         passed = pool.servers.filter { $0.reachable(for: domains) == true }.count
         guard passed > 0 else { return }
         for index in pool.servers.indices {
-            pool.servers[index].enabled = pool.servers[index].reachable(for: domains) == true
+            if let passes = pool.servers[index].reachable(for: domains) { pool.servers[index].enabled = passes }
         }
     }
     return passed

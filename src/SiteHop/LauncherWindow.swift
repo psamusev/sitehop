@@ -186,10 +186,9 @@ let windowShownKey = "WindowShown"
         // Not tied to the main actor: the change may come on any thread, so the handler goes to the main queue itself.
         engineAppsWatch = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { @Sendable [weak self] _, change in
             let ids = { (apps: [NSRunningApplication]?) in (apps ?? []).compactMap(\.bundleIdentifier).filter(engineApps.contains) }
-            let launched = ids(change.newValue), quit = ids(change.oldValue)
+            let quit = ids(change.oldValue)
             DispatchQueue.main.async {
                 if !quit.isEmpty { self?.engineAppQuit(quit[0]) }
-                if !launched.isEmpty { self?.engineAppLaunched() }
             }
         }
         EventLog.record(.started)
@@ -1668,8 +1667,9 @@ let windowShownKey = "WindowShown"
             }
             self.show(run, log)
             self.settingsWindow?.servers?.reload()
-        }, completion: { [weak self, weak run] passed, failure in
+        }, completion: { [weak self, weak run] passed, failure, problem in
             guard let self, let run, self.runs[run.name] === run else { return }
+            if problem?.code == .engineStopped { self.engineWentAway(); return }
             run.serverTesting = false
             // The test used the list it started with: sites removed meanwhile lose the results it stored for them.
             let remaining = run.settings.domains
@@ -1686,6 +1686,9 @@ let windowShownKey = "WindowShown"
             if let failure {
                 EventLog.record(.switchFailed, profile: run.name, code: .noServerWorks)
                 note = "\(lead)No ticked server worked, and the tunnel didn’t restart: \(failure)"
+            } else if let problem, passed == nil {
+                EventLog.record(.switchFailed, profile: run.name, code: EventCode(problem))
+                note = "\(lead)The other servers couldn’t be tested: \(problem.message) Using \(current)."
             } else if let passed {
                 EventLog.record(.switched, profile: run.name, server: pool.number(of: passed.address), from: pool.number(of: from),
                                 code: cause, count: failed.isEmpty ? nil : failed.count)
@@ -1948,15 +1951,17 @@ let windowShownKey = "WindowShown"
         if let pane = settingsWindow?.servers { pane.setTesting(run(pane.profile).checking) }
         updateLaunchEnabled()
         showTunnelStates()
+        waitForEngine()
     }
 
-    /// An engine app opened while the VPNs wait for the engine: they reconnect once it answers, which can take a minute.
-    private func engineAppLaunched() {
-        guard engineStopped else { return }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let started = (try? waitForDockerEngine(openApp: false)) != nil
+    /// Asks every few seconds whether the engine is back, then reconnects the VPNs. An engine app that opens isn't enough
+    /// to go by: Colima has none, and Docker Desktop can restart its engine without quitting.
+    private func waitForEngine() {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { [weak self] in
+            let started = dockerEngineAnswers()
             DispatchQueue.main.async {
-                guard let self, started, self.engineStopped, !self.quitting else { return }
+                guard let self, self.engineStopped, !self.quitting else { return }
+                guard started else { self.waitForEngine(); return }
                 self.engineStopped = false
                 EventLog.record(.dockerBack)
                 self.reconnectAll("Docker started again")
@@ -2025,7 +2030,10 @@ let windowShownKey = "WindowShown"
         guard !addresses.isEmpty else { completion("The server list is empty."); return }
         run.serverTesting = true
         run.testingAll = true
-        run.onAbandon = { completion("Stopped because the network changed. Test again once it’s back.") }
+        run.onAbandon = { [weak self] in
+            completion(self?.engineStopped == true ? "Stopped because Docker isn’t running. Test again once it’s back."
+                       : "Stopped because the network changed. Test again once it’s back.")
+        }
         setChecking(run, true)
         show(run, ["Testing \(addresses.count) servers…"])
         var underTest: [String] = []
@@ -2039,8 +2047,9 @@ let windowShownKey = "WindowShown"
             let text = underTest.isEmpty ? count : "\(count) Testing \(underTest.joined(separator: ", "))…"
             if let self, let run, self.runs[run.name] === run { self.show(run, [text]) }
             progress(text, Set(underTest))
-        }, completion: { [weak self, weak run] _, failure in
+        }, completion: { [weak self, weak run] _, failure, problem in
             guard let self, let run, self.runs[run.name] === run else { return }
+            if problem?.code == .engineStopped { self.engineWentAway(); return }
             run.serverTesting = false
             run.testingAll = false
             run.onAbandon = nil
@@ -2058,6 +2067,8 @@ let windowShownKey = "WindowShown"
             let summary: String
             if let failure {
                 summary = "Testing finished, but the VPN didn’t reconnect: \(failure)"
+            } else if let problem {
+                summary = "Testing ended early, so the ticks are unchanged. \(problem.message)"
             } else if passing == 0 {
                 summary = "No server \(onlyZones ? "connects" : "opens every site"), so the ticks are unchanged."
             } else {
@@ -2071,7 +2082,8 @@ let windowShownKey = "WindowShown"
     /// Restarts the tunnel after the ticks changed, if its server is no longer ticked.
     func serversChanged(profile: String) {
         let run = self.run(profile)
-        guard run.isActive, !onHold else { return }
+        // A start would end a check or server test under way.
+        guard run.isActive, !onHold, !run.checking, !run.serverTesting else { return }
         let pool = Pool.load(profile)
         if pool.servers.first(where: { $0.address == pool.current })?.enabled != true { run.tunnel.start() }
     }
